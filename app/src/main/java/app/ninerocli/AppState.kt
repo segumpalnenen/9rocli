@@ -9,10 +9,14 @@ object AppState {
     var installing by mutableStateOf(false)
     var installStage by mutableStateOf("")
     var installProgress by mutableStateOf("")
+    var installError by mutableStateOf("")
+    var installedStages by mutableStateOf<List<String>>(emptyList())
     var runtimeReady by mutableStateOf(false)
     var routerRunning by mutableStateOf(false)
     var routerHealthy by mutableStateOf(false)
     var routerStatus by mutableStateOf("Berhenti")
+    var routerLastLine by mutableStateOf("")
+    var routerAutoStartDone = false
     var logVersion by mutableStateOf(0)
 }
 
@@ -50,6 +54,12 @@ object LogStore {
     fun text(): String {
         synchronized(lock) {
             return lines.joinToString("\n")
+        }
+    }
+
+    fun lastLines(count: Int): String {
+        synchronized(lock) {
+            return lines.takeLast(count).joinToString("\n")
         }
     }
 }

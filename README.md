@@ -13,10 +13,10 @@ UI ditulis dengan Kotlin dan Jetpack Compose. Mesin di dalamnya adalah Linux ARM
 
 ## Cara pakai
 
-1. Buka 9Rocli, tekan **Pasang Runtime** di Beranda. Setup bertahap: komponen PRoot, rootfs Ubuntu, paket dasar, Node.js, 9Router, Claude. Tahap yang sudah selesai tidak diulang bila proses putus; tekan tombol yang sama untuk melanjutkan.
-2. Tekan **Mulai 9Router**. Tunggu status berubah menjadi dashboard siap.
-3. Buka tab **Dashboard**, login provider AI di dashboard 9Router, lalu salin API key dari dashboard.
-4. Buka tab **Claude**, tempel API key, isi model (bawaan `kr/claude-sonnet-4.5`), tulis prompt, tekan **Kirim ke Claude**.
+1. Buka 9Rocli pertama kali: aplikasi langsung masuk layar installer, bukan Beranda. Tekan **Pasang Sekarang**. Setup bertahap: komponen PRoot, Ubuntu ARM64, paket dasar, Node.js, 9Router, Claude CLI. Tahap yang sudah selesai tidak diulang bila proses putus; membuka aplikasi lagi kembali ke installer untuk melanjutkan. Setelah selesai, aplikasi otomatis masuk tab **Chat** dan 9Router menyala sendiri.
+2. 9Router juga menyala sendiri setiap aplikasi dibuka selama runtime sudah terpasang. Tombol **Mulai 9Router** / **Berhenti** manual tetap ada di tab **Beranda**.
+3. Buka tab **Dashboard**, login provider AI di dashboard 9Router, lalu atur Claude Code dari menu CLI Tools dan tekan Apply. Provider, model, dan API key sepenuhnya diatur di dashboard; aplikasi tidak punya field API key atau model dan tidak menimpa konfigurasi dari dashboard.
+4. Tab **Chat** adalah chat Claude seperti desktop: list sesi, **Sesi Baru**, tap sesi untuk membuka percakapan dan meneruskannya, hapus sesi dari list. Toggle **Claude boleh mengubah file** memakai mode `acceptEdits`.
 5. Tab **Terminal** menjalankan perintah bebas di bash Ubuntu guest, folder awal `/root/workspace`.
 6. Tab **Log** menampilkan log pemasangan dan 9Router.
 
@@ -26,9 +26,10 @@ Folder kerja bersama ada di `/root/workspace` di dalam guest, terhubung ke folde
 
 - `targetSdk 28` disengaja, mengikuti pola Termux, supaya aplikasi boleh mengeksekusi binary di folder datanya sendiri. Di target SDK yang lebih baru Android memblokir eksekusi dari folder data aplikasi.
 - PRoot menjalankan guest Ubuntu sebagai fake root (`-0`) dengan `--link2symlink` dan `--kill-on-exit`, bind `/dev`, `/proc`, `/sys`, dan folder kerja.
-- 9Router berjalan sebagai foreground service Android supaya tidak dibunuh saat aplikasi di latar. Health-check HTTP berkala ke `127.0.0.1:20128` menentukan status siap.
+- 9Router berjalan sebagai foreground service Android supaya tidak dibunuh saat aplikasi di latar, dijalankan dengan flag resmi CLI `--port 20128 --host 127.0.0.1 --no-browser --log --skip-update` supaya tidak membuka menu interaktif (menu itu langsung keluar tanpa TTY) dan hanya mendengarkan di localhost, tidak terekspos ke jaringan lokal. Stdin proses ditahan tetap terbuka selama service jalan. Health-check HTTP berkala ke `127.0.0.1:20128` menentukan status siap; status membedakan menyalakan, siap, dan berhenti beserta kode keluar, dan baris log terakhir 9Router ditampilkan apa adanya.
 - Dashboard dibuka di WebView dalam aplikasi. Cleartext HTTP hanya diizinkan ke `127.0.0.1` dan `localhost` lewat network security config.
-- Claude dipanggil sekali jalan dengan `claude -p "<prompt>" --model <model>` dan environment `ANTHROPIC_BASE_URL=http://127.0.0.1:20128`, `ANTHROPIC_AUTH_TOKEN=<API key 9Router>`, `ANTHROPIC_MODEL=<model>`. API key disimpan di SharedPreferences aplikasi dan tidak ditulis ke log.
+- Chat memakai sesi Claude CLI asli: file jsonl di guest `~/.claude/projects/<cwd-terkode>/*.jsonl` dibaca langsung dari rootfs untuk list sesi dan riwayat bubble. Pesan dikirim dengan `claude -p "<prompt>" --output-format stream-json --verbose --include-partial-messages`, sesi baru memakai `--session-id <uuid>` buatan aplikasi dan sesi lama `--resume <uuid>`, sehingga percakapan bisa diteruskan. Blok `tool_use` ditampilkan sebagai baris kecil nama tool, bukan JSON mentah. Toggle mengubah file memetakan ke `--permission-mode acceptEdits`; tanpa toggle mode bawaan Claude, dan `bypassPermissions` tidak dipakai.
+- Konfigurasi provider, model, dan API key milik dashboard 9Router (menu CLI Tools, Claude Code, Apply menulis `~/.claude/settings.json` di guest). Aplikasi tidak memaksa environment `ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_MODEL` dan tidak memakai flag `--model`. Hanya bila `settings.json` belum ada atau belum punya `ANTHROPIC_BASE_URL`, aplikasi menulis settings bawaan sekali (merge, tidak menghapus isi lain): `ANTHROPIC_BASE_URL=http://127.0.0.1:20128` dan token placeholder lokal `9rocli-local`, tanpa model. Bila file sudah berisi konfigurasi dashboard, aplikasi tidak menyentuhnya.
 - Claude Code dipasang dengan installer resmi `curl -fsSL https://claude.ai/install.sh | bash` di dalam guest Ubuntu, karena guest adalah Linux glibc ARM64 sungguhan sehingga binary resmi Anthropic berjalan apa adanya. Jalur npm juga mungkin, tetapi installer resmi adalah jalur yang direkomendasikan Anthropic dan memperbarui dirinya sendiri.
 
 ## Komponen yang di-pin
@@ -63,12 +64,11 @@ Workflow GitHub Actions membangun APK debug dan unit test pada setiap push ke `m
 
 `build.sh` adalah jalur build khusus VM pengembang proyek ini (JDK lokal dan proxy egress VM); di luar VM itu pakai `./gradlew` langsung.
 
-## Batasan v0.1
+## Batasan v0.2
 
-- Claude mode sekali jalan (`claude -p`), belum TUI interaktif penuh. Terminal adalah perintah bebas sekali jalan, belum PTY.
-- Belum ada tombol update runtime; memasang ulang runtime berarti menghapus data aplikasi.
+- Chat berjalan di atas `claude -p` per pesan dengan sesi asli yang bisa diteruskan, belum TUI interaktif penuh. Terminal adalah perintah bebas sekali jalan, belum PTY.
+- Belum ada tombol update runtime; memasang ulang runtime berarti menghapus data aplikasi. Update APK tidak menghapus runtime dan sesi yang sudah ada.
 - Dashboard 9Router adalah WebView ke server lokal, bukan UI native.
-- API key disimpan di SharedPreferences biasa, belum Android Keystore.
 - Hanya ARM64. HP 32-bit tidak didukung.
 - Runtime guest adalah PRoot, bukan virtualisasi: performa di bawah Linux asli dan bukan batas keamanan keras. Jalankan hanya kode yang dipercaya.
 
@@ -76,6 +76,5 @@ Workflow GitHub Actions membangun APK debug dan unit test pada setiap push ke `m
 
 - PTY sungguhan untuk TUI Claude interaktif di dalam aplikasi
 - Update runtime dan komponen dari dalam aplikasi
-- API key di Android Keystore
 - Pilihan folder kerja dari penyimpanan bersama lewat Storage Access Framework
 - Notifikasi dan kontrol 9Router yang lebih lengkap

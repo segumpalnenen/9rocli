@@ -58,6 +58,14 @@ class RuntimeManager(context: Context) {
             "node-v22.14.0-linux-arm64.tar.xz"
         )
         val STAGES = listOf("komponen", "rootfs", "paket", "node", "9router", "claude")
+        val STAGE_LABELS = mapOf(
+            "komponen" to "Komponen PRoot",
+            "rootfs" to "Ubuntu ARM64",
+            "paket" to "Paket dasar",
+            "node" to "Node.js",
+            "9router" to "9Router",
+            "claude" to "Claude CLI"
+        )
     }
 
     fun ensureDirs() {
@@ -71,6 +79,52 @@ class RuntimeManager(context: Context) {
 
     fun installedStageCount(): Int {
         return STAGES.count { marker(it).exists() }
+    }
+
+    fun installedStages(): List<String> {
+        return STAGES.filter { marker(it).exists() }
+    }
+
+    fun claudeProjectsDir(): File {
+        return File(rootfsDir, "root/.claude/projects")
+    }
+
+    fun sessionFile(sessionId: String): File {
+        return File(claudeProjectsDir(), "-root-workspace/$sessionId.jsonl")
+    }
+
+    fun ensureClaudeSettings() {
+        try {
+            val settingsFile = File(rootfsDir, "root/.claude/settings.json")
+            if (settingsFile.isFile) {
+                val existing = MiniJson.parseObject(settingsFile.readText()) ?: return
+                @Suppress("UNCHECKED_CAST")
+                val env = existing["env"] as? Map<String, Any?>
+                if (!env.isNullOrEmpty() && env.containsKey("ANTHROPIC_BASE_URL")) return
+                val merged = linkedMapOf<String, Any?>()
+                merged.putAll(existing)
+                val mergedEnv = linkedMapOf<String, Any?>()
+                if (env != null) mergedEnv.putAll(env)
+                if (!mergedEnv.containsKey("ANTHROPIC_BASE_URL")) {
+                    mergedEnv["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:20128"
+                }
+                if (!mergedEnv.containsKey("ANTHROPIC_AUTH_TOKEN")) {
+                    mergedEnv["ANTHROPIC_AUTH_TOKEN"] = "9rocli-local"
+                }
+                merged["env"] = mergedEnv
+                settingsFile.writeText(MiniJson.stringify(merged) + "\n")
+            } else {
+                settingsFile.parentFile?.mkdirs()
+                val settings = linkedMapOf<String, Any?>(
+                    "env" to linkedMapOf<String, Any?>(
+                        "ANTHROPIC_BASE_URL" to "http://127.0.0.1:20128",
+                        "ANTHROPIC_AUTH_TOKEN" to "9rocli-local"
+                    )
+                )
+                settingsFile.writeText(MiniJson.stringify(settings) + "\n")
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun marker(stage: String): File = File(markerDir, "$stage.done")
@@ -108,10 +162,11 @@ class RuntimeManager(context: Context) {
             onLine("Tahap $name sudah selesai, dilewati.")
             return
         }
-        AppState.installStage = "Tahap: $name"
+        AppState.installStage = name
         onLine("=== Tahap $name ===")
         block()
         marker(name).writeText(System.currentTimeMillis().toString())
+        AppState.installedStages = installedStages()
         onLine("Tahap $name selesai.")
     }
 
@@ -202,7 +257,7 @@ class RuntimeManager(context: Context) {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 30000
             connection.readTimeout = 60000
-            connection.setRequestProperty("User-Agent", "9Rocli/0.1 Android")
+            connection.setRequestProperty("User-Agent", "9Rocli/0.2 Android")
             val code = connection.responseCode
             if (code in 301..308) {
                 val location = connection.getHeaderField("Location")
@@ -260,7 +315,8 @@ class RuntimeManager(context: Context) {
 
     fun startGuestProcess(
         guestCommand: String,
-        extraEnv: Map<String, String> = emptyMap()
+        extraEnv: Map<String, String> = emptyMap(),
+        keepStdinOpen: Boolean = false
     ): Process {
         ensureDirs()
         val command = ProotCommand.build(
@@ -279,7 +335,14 @@ class RuntimeManager(context: Context) {
         env["HOME"] = filesDir.absolutePath
         env["TERM"] = "xterm-256color"
         env["PATH"] = "/system/bin:/system/xbin"
-        return builder.start()
+        val process = builder.start()
+        if (!keepStdinOpen) {
+            try {
+                process.outputStream.close()
+            } catch (_: Exception) {
+            }
+        }
+        return process
     }
 
     fun runGuest(
@@ -293,6 +356,24 @@ class RuntimeManager(context: Context) {
         try {
             process.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { onLine(ProotCommand.stripAnsi(it)) }
+            }
+            return process.waitFor()
+        } finally {
+            registerProcess?.invoke(null)
+        }
+    }
+
+    fun runGuestRaw(
+        guestCommand: String,
+        extraEnv: Map<String, String> = emptyMap(),
+        onLine: (String) -> Unit,
+        registerProcess: ((Process?) -> Unit)? = null
+    ): Int {
+        val process = startGuestProcess(guestCommand, extraEnv)
+        registerProcess?.invoke(process)
+        try {
+            process.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { onLine(it) }
             }
             return process.waitFor()
         } finally {

@@ -21,6 +21,13 @@ class RouterService : Service() {
     @Volatile
     private var stopping = false
 
+    @Volatile
+    private var heldStdin: java.io.OutputStream? = null
+
+    @Volatile
+    private var lastRouterLine = ""
+
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -41,33 +48,55 @@ class RouterService : Service() {
 
     private fun runRouter() {
         val manager = RuntimeManager(applicationContext)
+        var exitCode: Int? = null
         try {
             val started = manager.startGuestProcess(
-                "exec 9router",
-                mapOf("PORT" to "20128", "HOSTNAME" to "127.0.0.1")
+                "exec 9router --port 20128 --host 127.0.0.1 --no-browser --log --skip-update",
+                mapOf("PORT" to "20128", "HOSTNAME" to "127.0.0.1"),
+                keepStdinOpen = true
             )
             process = started
-            LogStore.append("9Router dimulai.")
+            heldStdin = started.outputStream
+            LogStore.append("9Router dimulai (127.0.0.1:20128, tanpa menu interaktif).")
             started.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { LogStore.append("[9router] " + ProotCommand.stripAnsi(it)) }
+                lines.forEach { raw ->
+                    val clean = ProotCommand.stripAnsi(raw).trim()
+                    if (clean.isNotEmpty()) {
+                        lastRouterLine = clean
+                        AppState.routerLastLine = clean
+                    }
+                    LogStore.append("[9router] " + ProotCommand.stripAnsi(raw))
+                }
             }
-            val code = started.waitFor()
-            LogStore.append("9Router berhenti, kode keluar $code")
+            exitCode = started.waitFor()
+            LogStore.append("9Router berhenti, kode keluar $exitCode")
         } catch (error: Exception) {
             LogStore.append("9Router gagal jalan: ${error.message}")
+            lastRouterLine = error.message ?: "gagal jalan"
+            AppState.routerLastLine = lastRouterLine
         } finally {
+            try {
+                heldStdin?.close()
+            } catch (_: Exception) {
+            }
+            heldStdin = null
             process = null
             AppState.routerRunning = false
             AppState.routerHealthy = false
-            AppState.routerStatus = if (stopping) "Berhenti" else "Berhenti (proses selesai)"
+            AppState.routerStatus = when {
+                stopping -> "Berhenti"
+                exitCode != null -> "Berhenti (kode keluar $exitCode)"
+                else -> "Berhenti (gagal jalan)"
+            }
             stopForeground(true)
             stopSelf()
         }
     }
 
     private fun healthLoop() {
-        while (!stopping && AppState.routerRunning) {
+        while (!stopping && AppState.routerRunning && process != null) {
             val healthy = checkHealth()
+            if (stopping || process == null) return
             AppState.routerHealthy = healthy
             AppState.routerStatus = if (healthy) "Berjalan, dashboard siap" else "Menyalakan, menunggu dashboard"
             try {
@@ -94,6 +123,7 @@ class RouterService : Service() {
 
     private fun stopRouter() {
         stopping = true
+        AppState.routerAutoStartDone = true
         AppState.routerStatus = "Menghentikan..."
         thread(name = "9router-stop") {
             try {
@@ -157,6 +187,7 @@ class RouterService : Service() {
         private const val NOTIFICATION_ID = 20128
 
         fun start(context: Context) {
+            AppState.routerAutoStartDone = true
             val intent = Intent(context, RouterService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

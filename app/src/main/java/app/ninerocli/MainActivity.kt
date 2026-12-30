@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
         val manager = RuntimeManager(applicationContext)
         manager.ensureDirs()
         AppState.runtimeReady = manager.isInstalled()
+        AppState.installedStages = manager.installedStages()
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -276,53 +277,185 @@ fun GlassTextField(
 
 @Composable
 fun AppScreen() {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
-    val tabs = listOf("Beranda", "Dashboard", "Claude", "Terminal", "Log")
+    val tabs = listOf("Chat", "Beranda", "Dashboard", "Terminal", "Log")
+    LaunchedEffect(AppState.runtimeReady) {
+        if (AppState.runtimeReady && !AppState.routerRunning && !AppState.routerAutoStartDone) {
+            RouterService.start(context)
+        }
+    }
     GlassBackground {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                when (tab) {
-                    0 -> HomeScreen()
-                    1 -> DashboardScreen()
-                    2 -> ClaudeScreen()
-                    3 -> TerminalScreen()
-                    else -> LogScreen()
-                }
-            }
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        if (!AppState.runtimeReady) {
+            InstallerScreen()
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
                 ) {
-                    tabs.forEachIndexed { index, label ->
-                        val selected = tab == index
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    if (selected) Color.White.copy(alpha = 0.92f)
-                                    else Color.Transparent
+                    when (tab) {
+                        0 -> ChatScreen()
+                        1 -> HomeScreen()
+                        2 -> DashboardScreen()
+                        3 -> TerminalScreen()
+                        else -> LogScreen()
+                    }
+                }
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEachIndexed { index, label ->
+                            val selected = tab == index
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        if (selected) Color.White.copy(alpha = 0.92f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable { tab = index }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color(0xFF0B1220) else InkText
                                 )
-                                .clickable { tab = index }
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Text(
-                                label,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) Color(0xFF0B1220) else InkText
-                            )
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun InstallerScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val manager = remember { RuntimeManager(context.applicationContext) }
+    val logVersion = AppState.logVersion
+    val logText = remember(logVersion) { LogStore.lastLines(30) }
+    val logScroll = rememberScrollState()
+    LaunchedEffect(logVersion) {
+        logScroll.scrollTo(logScroll.maxValue)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Spacer(modifier = Modifier.height(18.dp))
+        Text("9Rocli", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = InkText)
+        Text(
+            "Pasang dulu yang diperlukan supaya 9Router dan Claude CLI bisa jalan di HP ini. Sekali pasang saja; setelah selesai aplikasi langsung masuk ke Chat dan 9Router menyala sendiri.",
+            color = MutedText
+        )
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                RuntimeManager.STAGES.forEach { stage ->
+                    val done = AppState.installedStages.contains(stage)
+                    val running = AppState.installing && AppState.installStage == stage
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatusDot(done)
+                        Text(
+                            RuntimeManager.STAGE_LABELS[stage] ?: stage,
+                            color = InkText,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            when {
+                                done -> "Selesai"
+                                running -> "Memasang..."
+                                else -> "Belum"
+                            },
+                            color = when {
+                                done -> AccentGreen
+                                running -> AccentBlue
+                                else -> MutedText
+                            },
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                if (AppState.installing && AppState.installProgress.isNotEmpty()) {
+                    Text(AppState.installProgress, color = MutedText, fontSize = 13.sp)
+                }
+            }
+        }
+        if (AppState.installError.isNotEmpty()) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(AppState.installError, color = DangerRed, fontSize = 14.sp)
+            }
+        }
+        PrimaryGlassButton(
+            text = when {
+                AppState.installing -> "Memasang..."
+                AppState.installedStages.isEmpty() -> "Pasang Sekarang"
+                else -> "Lanjutkan Pemasangan"
+            },
+            enabled = !AppState.installing,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            AppState.installing = true
+            AppState.installError = ""
+            AppState.installProgress = ""
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        manager.install { line -> LogStore.append(line) }
+                    }
+                    LogStore.append("Pemasangan runtime selesai.")
+                } catch (error: Exception) {
+                    AppState.installError =
+                        "Pemasangan gagal: ${error.message}. Tekan Lanjutkan Pemasangan untuk meneruskan dari tahap yang belum selesai."
+                    LogStore.append("Pemasangan gagal: ${error.message}")
+                } finally {
+                    AppState.installing = false
+                    AppState.installStage = ""
+                    AppState.installedStages = manager.installedStages()
+                    AppState.runtimeReady = manager.isInstalled()
+                    if (AppState.runtimeReady && !AppState.routerRunning) {
+                        RouterService.start(context)
+                    }
+                }
+            }
+        }
+        Text(
+            "Siapkan storage kosong sekitar 2500000000 byte dan internet stabil. Tahap yang sudah selesai tidak diulang kalau proses putus; membuka aplikasi lagi akan kembali ke layar ini untuk melanjutkan.",
+            color = MutedText,
+            fontSize = 13.sp
+        )
+        if (logText.isNotEmpty()) {
+            SolidPanel(modifier = Modifier.fillMaxWidth().height(220.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(logScroll)
+                ) {
+                    Text(
+                        logText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = Color(0xFFD1FAE5)
+                    )
                 }
             }
         }
@@ -368,8 +501,11 @@ fun HomeScreen() {
                     StatusDot(AppState.routerHealthy)
                     Text("9Router: ${AppState.routerStatus}", color = InkText, fontWeight = FontWeight.SemiBold)
                 }
+                if (AppState.routerLastLine.isNotEmpty()) {
+                    Text(AppState.routerLastLine, color = MutedText, fontSize = 12.sp)
+                }
                 if (AppState.installing) {
-                    Text(AppState.installStage, color = AccentBlue)
+                    Text("Tahap: " + (RuntimeManager.STAGE_LABELS[AppState.installStage] ?: AppState.installStage), color = AccentBlue)
                     if (AppState.installProgress.isNotEmpty()) {
                         Text(AppState.installProgress, color = MutedText, fontSize = 13.sp)
                     }
@@ -396,6 +532,7 @@ fun HomeScreen() {
                     AppState.installing = false
                     AppState.installStage = ""
                     AppState.runtimeReady = manager.isInstalled()
+                    AppState.installedStages = manager.installedStages()
                     stageCount = manager.installedStageCount()
                 }
             }
@@ -424,7 +561,7 @@ fun HomeScreen() {
                     fontSize = 14.sp
                 )
                 Text(
-                    "Login provider dilakukan di tab Dashboard setelah 9Router berjalan. API key dari dashboard ditempel di tab Claude.",
+                    "9Router menyala sendiri saat aplikasi dibuka. Provider, model, dan API key diatur di tab Dashboard (CLI Tools, Claude Code, Apply), lalu chat di tab Chat.",
                     color = MutedText,
                     fontSize = 14.sp
                 )
@@ -448,7 +585,7 @@ fun DashboardScreen() {
         }
         Spacer(modifier = Modifier.height(12.dp))
         if (!AppState.routerRunning) {
-            Text("9Router belum berjalan. Tekan Mulai 9Router di Beranda dulu.", color = MutedText)
+            Text("9Router belum berjalan. Tekan Mulai 9Router di Beranda.", color = MutedText)
             Spacer(modifier = Modifier.height(12.dp))
         } else if (!AppState.routerHealthy) {
             Text("9Router sedang menyalakan. Tunggu sebentar, lalu tekan Muat Ulang.", color = MutedText)
@@ -476,104 +613,6 @@ fun DashboardScreen() {
 }
 
 @Composable
-fun ClaudeScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val manager = remember { RuntimeManager(context.applicationContext) }
-    val prefs = remember { context.getSharedPreferences("9rocli", 0) }
-    var model by remember { mutableStateOf(prefs.getString("model", "kr/claude-sonnet-4.5") ?: "kr/claude-sonnet-4.5") }
-    var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
-    var prompt by remember { mutableStateOf("") }
-    var output by remember { mutableStateOf("") }
-    var running by remember { mutableStateOf(false) }
-    var processRef by remember { mutableStateOf<Process?>(null) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Claude", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = InkText)
-        if (!AppState.runtimeReady) Text("Runtime belum siap. Pasang dulu di Beranda.", color = DangerRed)
-        if (!AppState.routerHealthy) Text("9Router belum siap. Mulai 9Router di Beranda dan tunggu dashboard siap.", color = MutedText)
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassTextField(
-                    value = model,
-                    onValueChange = { model = it },
-                    label = "Model",
-                    singleLine = true
-                )
-                GlassTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = "API key 9Router",
-                    singleLine = true,
-                    password = true
-                )
-                GlassTextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
-                    label = "Prompt",
-                    minLines = 3
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PrimaryGlassButton(
-                        text = if (running) "Berjalan..." else "Kirim ke Claude",
-                        enabled = !running && prompt.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        prefs.edit().putString("model", model.trim()).putString("api_key", apiKey.trim()).apply()
-                        running = true
-                        output = ""
-                        scope.launch {
-                            try {
-                                val code = withContext(Dispatchers.IO) {
-                                    manager.runGuest(
-                                        "claude -p ${ProotCommand.shellQuote(prompt)} --model ${ProotCommand.shellQuote(model.trim())}",
-                                        mapOf(
-                                            "ANTHROPIC_BASE_URL" to "http://127.0.0.1:20128",
-                                            "ANTHROPIC_AUTH_TOKEN" to apiKey.trim(),
-                                            "ANTHROPIC_MODEL" to model.trim()
-                                        ),
-                                        onLine = { line ->
-                                            scope.launch(Dispatchers.Main) {
-                                                output += line + "\n"
-                                            }
-                                        },
-                                        registerProcess = { processRef = it }
-                                    )
-                                }
-                                output += "\n[Kode keluar: $code]"
-                            } catch (error: Exception) {
-                                output += "\nGagal: ${error.message}"
-                            } finally {
-                                running = false
-                                processRef = null
-                            }
-                        }
-                    }
-                    GhostGlassButton(
-                        text = "Batalkan",
-                        enabled = running,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        processRef?.destroy()
-                    }
-                }
-            }
-        }
-        Text("Folder kerja Claude: /root/workspace di dalam runtime.", color = MutedText, fontSize = 13.sp)
-        if (output.isNotEmpty()) {
-            SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                Text(output, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = InkText)
-            }
-        }
-    }
-}
-
-@Composable
 fun TerminalScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -590,7 +629,7 @@ fun TerminalScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Terminal", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = InkText)
-        if (!AppState.runtimeReady) Text("Runtime belum siap. Pasang dulu di Beranda.", color = DangerRed)
+        if (!AppState.runtimeReady) Text("Runtime belum siap.", color = DangerRed)
         Text(
             "Perintah dijalankan di bash Ubuntu, folder awal /root/workspace. Contoh: node --version",
             color = MutedText,
