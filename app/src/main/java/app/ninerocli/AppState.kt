@@ -15,7 +15,6 @@ object AppState {
     var routerRunning by mutableStateOf(false)
     var routerHealthy by mutableStateOf(false)
     var routerStatus by mutableStateOf("Berhenti")
-    var routerLastLine by mutableStateOf("")
     var routerAutoStartDone = false
     var logVersion by mutableStateOf(0)
 }
@@ -40,6 +39,7 @@ object LogStore {
         if (clean.isEmpty()) return
         synchronized(lock) {
             clean.lines().forEach { line ->
+                if (lines.lastOrNull() == line) return@forEach
                 lines.addLast(line)
                 while (lines.size > 600) lines.removeFirst()
                 try {

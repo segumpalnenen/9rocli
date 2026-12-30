@@ -34,6 +34,17 @@ class DashboardTest {
     }
 
     @Test
+    fun trackerUrlsAreNotLogged() {
+        assertTrue(isTrackerUrl("https://www.google-analytics.com/g/collect?v=2"))
+        assertTrue(isTrackerUrl("https://www.googletagmanager.com/gtag/js"))
+        assertTrue(isTrackerUrl("https://connect.facebook.net/en_US/fbevents.js"))
+        assertFalse(isTrackerUrl("http://127.0.0.1:20128/dashboard"))
+        assertFalse(isTrackerUrl("https://accounts.google.com/oauth"))
+        assertFalse(isTrackerUrl("https://google-analytics.com.evil.example/x"))
+        assertFalse(isTrackerUrl(null))
+    }
+
+    @Test
     fun dashboardUserAgentIsMobileChrome() {
         assertTrue(DASHBOARD_USER_AGENT.contains("Android"))
         assertTrue(DASHBOARD_USER_AGENT.contains("Mobile Safari"))
@@ -58,16 +69,6 @@ class DashboardTest {
     fun viewportFixForcesDeviceWidth() {
         assertTrue(DASHBOARD_VIEWPORT_FIX.contains("width=device-width, initial-scale=1"))
         assertTrue(DASHBOARD_VIEWPORT_FIX.contains("window.scrollTo(0,0)"))
-    }
-
-    @Test
-    fun noisyRouterLinesAreNotStatusLines() {
-        assertFalse(
-            ProotCommand.isRelevantRouterLine("[12:27:07] [AUTH] Invalid API key (requireApiKey=true)")
-        )
-        assertFalse(ProotCommand.isRelevantRouterLine("No tray icon, the server keeps running."))
-        assertTrue(ProotCommand.isRelevantRouterLine("Dashboard: http://127.0.0.1:20128"))
-        assertTrue(ProotCommand.isRelevantRouterLine("Error: listen EADDRINUSE 127.0.0.1:20128"))
     }
 
     @Test

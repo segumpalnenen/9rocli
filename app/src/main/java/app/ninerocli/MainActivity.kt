@@ -356,10 +356,7 @@ fun InstallerScreen() {
     ) {
         Spacer(modifier = Modifier.height(18.dp))
         Text("9Rocli", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = InkText)
-        Text(
-            "Pasang dulu yang diperlukan supaya 9Router dan Claude CLI bisa jalan di HP ini. Sekali pasang saja; setelah selesai aplikasi langsung masuk ke Chat dan 9Router menyala sendiri.",
-            color = MutedText
-        )
+        Text("Pasang runtime sekali saja.", color = MutedText)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 RuntimeManager.STAGES.forEach { stage ->
@@ -435,7 +432,7 @@ fun InstallerScreen() {
             }
         }
         Text(
-            "Siapkan storage kosong sekitar 2500000000 byte dan internet stabil. Tahap yang sudah selesai tidak diulang kalau proses putus; membuka aplikasi lagi akan kembali ke layar ini untuk melanjutkan.",
+            "Butuh storage kosong 2500000000 byte.",
             color = MutedText,
             fontSize = 13.sp
         )
@@ -473,10 +470,6 @@ fun HomeScreen() {
     ) {
         Spacer(modifier = Modifier.height(10.dp))
         Text("9Rocli", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = InkText)
-        Text(
-            "9Router dan Claude CLI asli jalan di HP ini, tanpa Termux dan tanpa komputer.",
-            color = MutedText
-        )
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
@@ -497,39 +490,11 @@ fun HomeScreen() {
                     StatusDot(AppState.routerHealthy)
                     Text("9Router: ${AppState.routerStatus}", color = InkText, fontWeight = FontWeight.SemiBold)
                 }
-                if (AppState.routerLastLine.isNotEmpty()) {
-                    Text(AppState.routerLastLine, color = MutedText, fontSize = 12.sp)
-                }
                 if (AppState.installing) {
                     Text("Tahap: " + (RuntimeManager.STAGE_LABELS[AppState.installStage] ?: AppState.installStage), color = AccentBlue)
                     if (AppState.installProgress.isNotEmpty()) {
                         Text(AppState.installProgress, color = MutedText, fontSize = 13.sp)
                     }
-                }
-            }
-        }
-        PrimaryGlassButton(
-            text = if (AppState.runtimeReady) "Periksa / Lanjutkan Runtime" else "Pasang Runtime",
-            enabled = !AppState.installing,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            AppState.installing = true
-            AppState.installProgress = ""
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        manager.install { line -> LogStore.append(line) }
-                    }
-                    LogStore.append("Pemasangan runtime selesai.")
-                } catch (error: Exception) {
-                    LogStore.append("Pemasangan gagal: ${error.message}")
-                    LogStore.append("Tekan Pasang Runtime lagi untuk melanjutkan dari tahap yang belum selesai.")
-                } finally {
-                    AppState.installing = false
-                    AppState.installStage = ""
-                    AppState.runtimeReady = manager.isInstalled()
-                    AppState.installedStages = manager.installedStages()
-                    stageCount = manager.installedStageCount()
                 }
             }
         }
@@ -549,23 +514,39 @@ fun HomeScreen() {
                 RouterService.stop(context)
             }
         }
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Setup pertama mengunduh Ubuntu, Node.js, 9Router, dan Claude. Siapkan storage kosong sekitar 2500000000 byte dan internet stabil. Tahap yang sudah selesai tidak diulang.",
-                    color = MutedText,
-                    fontSize = 14.sp
-                )
-                Text(
-                    "9Router menyala sendiri saat aplikasi dibuka. Provider, model, dan API key diatur di tab Dashboard (CLI Tools, Claude Code, Apply), lalu chat di tab Chat.",
-                    color = MutedText,
-                    fontSize = 14.sp
-                )
-            }
-        }
+        Text(
+            text = if (AppState.installing) "Memasang runtime..."
+            else if (AppState.runtimeReady) "Periksa / Lanjutkan Runtime"
+            else "Pasang Runtime",
+            color = if (AppState.installing) MutedText else AccentGreen,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clickable(enabled = !AppState.installing) {
+                AppState.installing = true
+                AppState.installProgress = ""
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            manager.install { line -> LogStore.append(line) }
+                        }
+                        LogStore.append("Pemasangan runtime selesai.")
+                    } catch (error: Exception) {
+                        LogStore.append("Pemasangan gagal: ${error.message}")
+                        LogStore.append("Tekan Pasang Runtime lagi untuk melanjutkan dari tahap yang belum selesai.")
+                    } finally {
+                        AppState.installing = false
+                        AppState.installStage = ""
+                        AppState.runtimeReady = manager.isInstalled()
+                        AppState.installedStages = manager.installedStages()
+                        stageCount = manager.installedStageCount()
+                    }
+                }
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        )
     }
 }
-
 @Composable
 fun TerminalScreen() {
     val context = LocalContext.current
@@ -584,11 +565,6 @@ fun TerminalScreen() {
     ) {
         Text("Terminal", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = InkText)
         if (!AppState.runtimeReady) Text("Runtime belum siap.", color = DangerRed)
-        Text(
-            "Perintah dijalankan di bash Ubuntu, folder awal /root/workspace. Contoh: node --version",
-            color = MutedText,
-            fontSize = 14.sp
-        )
         GlassTextField(
             value = command,
             onValueChange = { command = it },

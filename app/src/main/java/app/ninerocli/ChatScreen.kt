@@ -192,13 +192,6 @@ fun ChatScreen(onTerminalOpenChange: (Boolean) -> Unit = {}) {
         }
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Chat memakai terminal asli Claude CLI. Provider, model, dan API key " +
-                        "diatur di tab Dashboard (CLI Tools, Claude Code, Apply). " +
-                        "Di dalam terminal, perintah slash seperti /resume dan /model bekerja seperti di desktop.",
-                    color = MutedText,
-                    fontSize = 14.sp
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -206,11 +199,6 @@ fun ChatScreen(onTerminalOpenChange: (Boolean) -> Unit = {}) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Claude boleh mengubah file", color = InkText, fontSize = 14.sp)
-                        Text(
-                            "Mode acceptEdits di folder /root/workspace.",
-                            color = MutedText,
-                            fontSize = 12.sp
-                        )
                     }
                     Switch(
                         checked = acceptEdits,
@@ -245,11 +233,7 @@ fun ChatScreen(onTerminalOpenChange: (Boolean) -> Unit = {}) {
             )
         }
         if (sessions.isEmpty()) {
-            Text(
-                "Belum ada sesi tersimpan. Sesi baru tercatat di list setelah " +
-                    "prompt pertama terkirim di terminal Claude.",
-                color = MutedText
-            )
+            Text("Belum ada sesi.", color = MutedText)
         }
         sessions.forEach { session ->
             SessionRow(

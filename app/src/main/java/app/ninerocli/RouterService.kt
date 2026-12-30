@@ -25,9 +25,6 @@ class RouterService : Service() {
     private var heldStdin: java.io.OutputStream? = null
 
     @Volatile
-    private var lastRouterLine = ""
-
-    @Volatile
     private var restartRequested = false
 
     @Volatile
@@ -52,7 +49,6 @@ class RouterService : Service() {
             watchdogRestarts = 0
             AppState.routerRunning = true
             AppState.routerHealthy = false
-            AppState.routerLastLine = ""
             AppState.routerStatus = "Menyalakan..."
             thread(name = "9router") { runRouter() }
             thread(name = "9router-health") { healthLoop() }
@@ -80,11 +76,6 @@ class RouterService : Service() {
                 LogStore.append("9Router dimulai (127.0.0.1:20128, tanpa menu interaktif).")
                 started.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { raw ->
-                        val clean = ProotCommand.stripAnsi(raw).trim()
-                        if (clean.isNotEmpty() && ProotCommand.isRelevantRouterLine(clean)) {
-                            lastRouterLine = clean
-                            AppState.routerLastLine = clean
-                        }
                         LogStore.append("[9router] " + ProotCommand.stripAnsi(raw))
                     }
                 }
@@ -92,8 +83,6 @@ class RouterService : Service() {
                 LogStore.append("9Router berhenti, kode keluar $exitCode")
             } catch (error: Exception) {
                 LogStore.append("9Router gagal jalan: ${error.message}")
-                lastRouterLine = error.message ?: "gagal jalan"
-                AppState.routerLastLine = lastRouterLine
             } finally {
                 try {
                     heldStdin?.close()
@@ -126,7 +115,6 @@ class RouterService : Service() {
     private fun healthLoop() {
         var wasHealthy: Boolean? = null
         var failingSince = 0L
-        var lastLogAt = 0L
         while (!stopping && AppState.routerRunning) {
             val result = checkHealth()
             if (stopping) return
@@ -137,9 +125,8 @@ class RouterService : Service() {
             } else if (failingSince == 0L) {
                 failingSince = now
             }
-            if (wasHealthy != result.healthy || (!result.healthy && now - lastLogAt >= 15000)) {
+            if (wasHealthy != result.healthy) {
                 LogStore.append("[health] ${result.detail}")
-                lastLogAt = now
             }
             wasHealthy = result.healthy
             AppState.routerHealthy = result.healthy

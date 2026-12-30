@@ -101,6 +101,26 @@ fun disableDashboardForceDark(view: WebView) {
     view.settings.textZoom = 100
 }
 
+fun isTrackerUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val afterScheme = url.substringAfter("://", "")
+    if (afterScheme.isEmpty()) return false
+    val authority = afterScheme.substringBefore("/").substringBefore("?").substringBefore("#")
+    val host = authority.substringAfterLast("@").substringBefore(":").lowercase()
+    val trackers = listOf(
+        "google-analytics.com",
+        "googletagmanager.com",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "facebook.net",
+        "connect.facebook.net",
+        "hotjar.com",
+        "clarity.ms",
+        "sentry.io"
+    )
+    return trackers.any { host == it || host.endsWith("." + it) }
+}
+
 fun isLocalDashboardUrl(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
     val afterScheme = url.substringAfter("://", "")
@@ -225,16 +245,13 @@ fun DashboardScreen() {
         }
         Spacer(modifier = Modifier.height(12.dp))
         if (!AppState.routerRunning) {
-            Text("9Router belum berjalan. Tekan Mulai 9Router di Beranda.", color = MutedText)
+            Text("9Router belum berjalan.", color = MutedText)
             Spacer(modifier = Modifier.height(12.dp))
         } else if (!AppState.routerHealthy) {
-            Text("9Router sedang menyalakan, dashboard dimuat sendiri begitu siap.", color = MutedText)
+            Text("9Router sedang menyalakan...", color = MutedText)
             Spacer(modifier = Modifier.height(12.dp))
         } else if (pageFailed) {
-            Text(
-                "Dashboard gagal dimuat. Tekan Muat Ulang, atau Buka di Browser.",
-                color = MutedText
-            )
+            Text("Dashboard gagal dimuat.", color = MutedText)
             Spacer(modifier = Modifier.height(12.dp))
         }
         SolidPanel(modifier = Modifier.fillMaxSize(), clipContent = false) {
@@ -312,6 +329,7 @@ fun DashboardScreen() {
                                 request: WebResourceRequest,
                                 error: WebResourceError
                             ) {
+                                if (isTrackerUrl(request.url.toString())) return
                                 LogStore.append(
                                     "[dashboard] Error ${error.errorCode} ${error.description} pada " +
                                         truncateDashboardLogUrl(request.url.toString()) +
@@ -325,6 +343,7 @@ fun DashboardScreen() {
                                 request: WebResourceRequest,
                                 errorResponse: WebResourceResponse
                             ) {
+                                if (isTrackerUrl(request.url.toString())) return
                                 LogStore.append(
                                     "[dashboard] HTTP ${errorResponse.statusCode} ${errorResponse.reasonPhrase} pada " +
                                         truncateDashboardLogUrl(request.url.toString()) +
@@ -335,6 +354,7 @@ fun DashboardScreen() {
                         }
                         webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                                if (isTrackerUrl(consoleMessage.sourceId())) return true
                                 LogStore.append(
                                     "[dashboard] console ${consoleMessage.messageLevel()}: " +
                                         "${consoleMessage.message()} " +
