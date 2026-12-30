@@ -4,8 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Build
 import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -15,6 +17,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,14 +56,43 @@ fun truncateDashboardLogUrl(url: String?): String {
     return if (text.length <= DASHBOARD_LOG_URL_MAX) text else text.take(DASHBOARD_LOG_URL_MAX) + "..."
 }
 
+const val DASHBOARD_VIEWPORT_FIX =
+    "(function(){var m=document.querySelector('meta[name=viewport]');" +
+        "if(!m){m=document.createElement('meta');m.name='viewport';" +
+        "document.head.appendChild(m);}" +
+        "m.setAttribute('content','width=device-width, initial-scale=1');" +
+        "window.scrollTo(0,0);" +
+        "return window.innerWidth+'x'+window.innerHeight;})()"
+
 const val DASHBOARD_DOM_PROBE =
     "(function(){var t=(document.body&&document.body.innerText)?document.body.innerText:'';" +
         "var clean=t.replace(/\\s+/g,' ').trim();" +
+        "var br=document.body?document.body.getBoundingClientRect():null;" +
+        "var first=null;var els=document.body?document.body.getElementsByTagName('*'):[];" +
+        "for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();" +
+        "var cs=window.getComputedStyle(els[i]);" +
+        "if(r.width>0&&r.height>0&&cs.display!=='none'&&cs.visibility!=='hidden'){" +
+        "first={tag:els[i].tagName,left:Math.round(r.left),top:Math.round(r.top)," +
+        "width:Math.round(r.width),height:Math.round(r.height)};break;}}" +
         "return JSON.stringify({title:document.title,href:location.href," +
         "innerWidth:window.innerWidth,innerHeight:window.innerHeight," +
         "textLength:t.length,textStart:clean.substring(0,200)," +
         "scrollHeight:document.documentElement?document.documentElement.scrollHeight:0," +
+        "scrollWidth:document.documentElement?document.documentElement.scrollWidth:0," +
+        "bodyRect:br?{left:Math.round(br.left),top:Math.round(br.top)," +
+        "width:Math.round(br.width),height:Math.round(br.height)}:null," +
+        "firstVisible:first," +
         "bodyElements:document.body?document.body.getElementsByTagName('*').length:0});})()"
+
+fun disableDashboardForceDark(view: WebView) {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+        WebSettingsCompat.setForceDark(view.settings, WebSettingsCompat.FORCE_DARK_OFF)
+    }
+    if (Build.VERSION.SDK_INT >= 33) {
+        view.settings.setAlgorithmicDarkeningAllowed(false)
+    }
+    view.settings.textZoom = 100
+}
 
 fun isLocalDashboardUrl(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
@@ -153,14 +186,19 @@ fun DashboardScreen() {
             )
             Spacer(modifier = Modifier.height(12.dp))
         }
-        SolidPanel(modifier = Modifier.fillMaxSize()) {
+        SolidPanel(modifier = Modifier.fillMaxSize(), clipContent = false) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { factoryContext ->
                     val cookies = CookieManager.getInstance()
                     cookies.setAcceptCookie(true)
                     WebView(factoryContext).apply {
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        visibility = View.VISIBLE
+                        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                         setInitialScale(0)
                         setBackgroundColor(AndroidColor.parseColor("#05080F"))
                         cookies.setAcceptThirdPartyCookies(this, true)
@@ -176,6 +214,7 @@ fun DashboardScreen() {
                         settings.javaScriptCanOpenWindowsAutomatically = true
                         settings.setSupportMultipleWindows(true)
                         settings.userAgentString = DASHBOARD_USER_AGENT
+                        disableDashboardForceDark(this)
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
@@ -193,6 +232,12 @@ fun DashboardScreen() {
                                     "[dashboard] Selesai memuat: ${truncateDashboardLogUrl(url)}"
                                 )
                                 if (!isLocalDashboardUrl(url)) return
+                                view.evaluateJavascript(DASHBOARD_VIEWPORT_FIX) { result ->
+                                    LogStore.append(
+                                        "[dashboard] viewport dipaksa width=device-width, ukuran " +
+                                            (result ?: "tidak diketahui")
+                                    )
+                                }
                                 val now = System.currentTimeMillis()
                                 val previous = lastDomProbeAt.get()
                                 if (now - previous < 5000L) return
@@ -254,6 +299,7 @@ fun DashboardScreen() {
                                 popup.settings.javaScriptEnabled = true
                                 popup.settings.domStorageEnabled = true
                                 popup.settings.userAgentString = DASHBOARD_USER_AGENT
+                                disableDashboardForceDark(popup)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
                                 popup.webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
@@ -277,6 +323,7 @@ fun DashboardScreen() {
                             }
                         }
                         clearCache(true)
+                        onResume()
                         webView = this
                         if (!AppState.routerHealthy) {
                             LogStore.append("[dashboard] Menunggu 9Router sehat sebelum memuat dashboard.")
@@ -284,6 +331,7 @@ fun DashboardScreen() {
                     }
                 },
                 update = { view ->
+                    view.visibility = View.VISIBLE
                     view.onResume()
                 }
             )

@@ -160,12 +160,12 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SolidPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun SolidPanel(modifier: Modifier = Modifier, clipContent: Boolean = true, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(Color(0xFF05080F).copy(alpha = 0.92f))
+            .then(if (clipContent) Modifier.clip(shape) else Modifier)
+            .background(Color(0xFF05080F).copy(alpha = 0.92f), shape)
             .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
             .padding(14.dp)
     ) {

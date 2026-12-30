@@ -321,7 +321,7 @@ fun ClaudeTerminalScreen(
                     when {
                         session.running -> "Terminal Claude berjalan"
                         session.exitCode != null ->
-                            "Claude selesai, kode keluar ${session.exitCode}"
+                            "Claude ${describeExitCode(session.exitCode ?: 0)}"
                         else -> "Terminal Claude"
                     },
                     color = MutedText,

@@ -5,6 +5,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
 
+fun signalName(signal: Int): String = when (signal) {
+    1 -> "SIGHUP"
+    2 -> "SIGINT"
+    3 -> "SIGQUIT"
+    4 -> "SIGILL"
+    6 -> "SIGABRT"
+    7 -> "SIGBUS"
+    8 -> "SIGFPE"
+    9 -> "SIGKILL"
+    11 -> "SIGSEGV"
+    13 -> "SIGPIPE"
+    14 -> "SIGALRM"
+    15 -> "SIGTERM"
+    31 -> "SIGSYS"
+    else -> "sinyal $signal"
+}
+
+fun describeExitCode(code: Int): String {
+    if (code in 129..192) {
+        val signal = code - 128
+        return "berhenti karena sinyal ${signalName(signal)} ($signal), kode keluar $code"
+    }
+    return "selesai, kode keluar $code"
+}
+
 class PtySession(
     val key: String,
     val title: String,
@@ -73,7 +98,8 @@ class PtySession(
         }
         exitCode = code
         running = false
-        emulator.feedText("\r\n[Claude selesai, kode keluar $code]\r\n")
+        emulator.feedText("\r\n[Claude ${describeExitCode(code)}]\r\n")
+        LogStore.append("[pty] Claude ${describeExitCode(code)}")
         version = emulator.version
     }
 

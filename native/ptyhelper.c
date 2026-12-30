@@ -13,6 +13,23 @@
 #include <unistd.h>
 
 static const char resizePrefix[] = "\x1b]9rocli-resize;";
+
+static void marker(const char *text) {
+    fprintf(stderr, "tahap: %s\n", text);
+    fflush(stderr);
+}
+
+static void markerFdWrite(int fd, const char *text) {
+    if (fd < 0) return;
+    size_t length = strlen(text);
+    ssize_t ignored = write(fd, text, length);
+    (void)ignored;
+}
+
+static void markerErrno(const char *text, int errorNumber) {
+    fprintf(stderr, "tahap: %s, errno %d (%s)\n", text, errorNumber, strerror(errorNumber));
+    fflush(stderr);
+}
 static const int resizePrefixLen = 16;
 
 struct Buffer {
@@ -135,20 +152,27 @@ int main(int argc, char **argv) {
         return 2;
     }
     signal(SIGPIPE, SIG_IGN);
-    int master = open("/dev/ptmx", O_RDWR | O_NOCTTY);
+    marker("helper mulai");
+    int master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0) {
-        perror("ptyhelper open /dev/ptmx");
+        markerErrno("posix_openpt gagal", errno);
         return 1;
     }
-    if (grantpt(master) < 0 || unlockpt(master) < 0) {
-        perror("ptyhelper grantpt/unlockpt");
+    marker("ptmx terbuka");
+    if (grantpt(master) < 0) {
+        markerErrno("grantpt gagal, dilanjutkan tanpa grantpt", errno);
+    }
+    if (unlockpt(master) < 0) {
+        markerErrno("unlockpt gagal", errno);
         return 1;
     }
     char *slaveName = ptsname(master);
     if (slaveName == NULL) {
-        perror("ptyhelper ptsname");
+        markerErrno("ptsname gagal", errno);
         return 1;
     }
+    fprintf(stderr, "tahap: slave PTY %s\n", slaveName);
+    fflush(stderr);
     struct winsize size;
     memset(&size, 0, sizeof(size));
     size.ws_row = (unsigned short)rows;
@@ -156,14 +180,28 @@ int main(int argc, char **argv) {
     ioctl(master, TIOCSWINSZ, &size);
     pid_t child = fork();
     if (child < 0) {
-        perror("ptyhelper fork");
+        markerErrno("fork gagal", errno);
         return 1;
     }
     if (child == 0) {
+        int markerFd = dup(STDERR_FILENO);
         close(master);
-        if (setsid() < 0) _exit(126);
+        if (setsid() < 0) {
+            markerFdWrite(markerFd, "tahap: setsid anak gagal\n");
+            _exit(126);
+        }
         int slave = open(slaveName, O_RDWR);
-        if (slave < 0) _exit(126);
+        if (slave < 0) {
+            char text[160];
+            int length = snprintf(text, sizeof(text),
+                                  "tahap: buka slave PTY gagal, errno %d (%s)\n",
+                                  errno, strerror(errno));
+            if (length > 0 && markerFd >= 0) {
+                ssize_t ignored = write(markerFd, text, (size_t)length);
+                (void)ignored;
+            }
+            _exit(126);
+        }
         ioctl(slave, TIOCSCTTY, 0);
         struct termios tio;
         if (tcgetattr(slave, &tio) == 0) {
@@ -176,9 +214,23 @@ int main(int argc, char **argv) {
         dup2(slave, STDOUT_FILENO);
         dup2(slave, STDERR_FILENO);
         if (slave > STDERR_FILENO) close(slave);
+        markerFdWrite(markerFd, "tahap: sebelum exec anak\n");
         execvp(argv[4], &argv[4]);
+        int execErrno = errno;
+        if (markerFd >= 0) {
+            char text[160];
+            int length = snprintf(text, sizeof(text),
+                                  "tahap: exec anak gagal, errno %d (%s)\n",
+                                  execErrno, strerror(execErrno));
+            if (length > 0) {
+                ssize_t ignored = write(markerFd, text, (size_t)length);
+                (void)ignored;
+            }
+        }
         _exit(127);
     }
+    fprintf(stderr, "tahap: fork selesai, pid anak %ld\n", (long)child);
+    fflush(stderr);
     setNonBlocking(STDIN_FILENO);
     setNonBlocking(STDOUT_FILENO);
     setNonBlocking(master);

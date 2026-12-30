@@ -49,6 +49,15 @@ class DashboardTest {
         assertTrue(DASHBOARD_DOM_PROBE.contains("substring(0,200)"))
         assertTrue(DASHBOARD_DOM_PROBE.contains("scrollHeight"))
         assertTrue(DASHBOARD_DOM_PROBE.contains("bodyElements"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("bodyRect"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("firstVisible"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("scrollWidth"))
+    }
+
+    @Test
+    fun viewportFixForcesDeviceWidth() {
+        assertTrue(DASHBOARD_VIEWPORT_FIX.contains("width=device-width, initial-scale=1"))
+        assertTrue(DASHBOARD_VIEWPORT_FIX.contains("window.scrollTo(0,0)"))
     }
 
     @Test
