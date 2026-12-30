@@ -351,9 +351,6 @@ fun InstallerScreen() {
                         )
                     }
                 }
-                if (AppState.installing && AppState.installProgress.isNotEmpty()) {
-                    Text(AppState.installProgress, color = MutedText, fontSize = 13.sp)
-                }
             }
         }
         if (AppState.installError.isNotEmpty()) {
@@ -395,7 +392,7 @@ fun InstallerScreen() {
             }
         }
         Text(
-            "Butuh storage kosong 2500000000 byte.",
+            "Butuh storage kosong sekitar 2.500 MB.",
             color = MutedText,
             fontSize = 13.sp
         )

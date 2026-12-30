@@ -8,7 +8,7 @@ UI ditulis dengan Kotlin dan Jetpack Compose. Mesin di dalamnya adalah Linux ARM
 
 - HP ARM64 (arm64-v8a), Android 8.0 (API 26) atau lebih baru
 - RAM minimal 4 GB disarankan
-- Storage kosong sekitar 2500000000 byte untuk runtime dan cache
+- Storage kosong sekitar 2.500 MB untuk runtime dan cache
 - Internet stabil untuk setup pertama dan untuk memakai provider AI
 
 ## Cara pakai
@@ -74,7 +74,9 @@ Workflow GitHub Actions memasang Android NDK, membangun ulang helper dari `nativ
 
 `build.sh` adalah jalur build khusus VM pengembang proyek ini (JDK lokal dan proxy egress VM); di luar VM itu pakai `./gradlew` langsung.
 
-## Batasan v0.8
+## Batasan v0.9
+
+- Layar installer menampilkan daftar tahap, tombol pemasangan, kebutuhan storage, dan kotak log sebagai satu-satunya penampil progress/detail; baris progress dobel di kartu tahap dihapus. Progress unduhan ditulis ke log berkala tiap sekitar 5 persen ukuran unduhan.
 
 - Chat adalah TUI Claude interaktif di PTY asli, tetapi emulator terminalnya tulisan sendiri yang secukupnya untuk TUI Ink: mouse reporting tidak diteruskan (tap hanya membuka keyboard, geser untuk scrollback), OSC 52 clipboard dan hyperlink tidak ditangani, synchronized output (mode 2026) diabaikan sehingga frame parsial bisa terlihat sesaat, dan rangkaian emoji ZWJ digambar sebagai beberapa sel.
 - Di HP user v0.5 terminal langsung selesai kode keluar 159 (SIGSYS) tanpa output, diduga helper statis glibc diblokir seccomp Android. v0.6 mengganti helper menjadi biner bionic NDK dan terbukti menyembuhkan: di HP user TUI Claude Code v2.1.358 tampil dan berjalan di terminal, dan dashboard WebView juga muncul penuh (halaman Endpoint 9Router).

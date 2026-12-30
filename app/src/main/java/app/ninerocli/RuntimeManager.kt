@@ -233,7 +233,7 @@ class RuntimeManager(context: Context) {
         repeat(3) { attempt ->
             try {
                 onLine("Mengunduh ${component.name} (percobaan ${attempt + 1} dari 3)")
-                downloadOnce(component, target)
+                downloadOnce(component, target, onLine)
                 val actual = sha256(target)
                 check(actual == component.sha256) {
                     "SHA256 ${component.name} tidak cocok: $actual"
@@ -249,7 +249,7 @@ class RuntimeManager(context: Context) {
         throw IllegalStateException("Gagal mengunduh ${component.name}: ${lastError?.message}")
     }
 
-    private fun downloadOnce(component: Component, target: File) {
+    private fun downloadOnce(component: Component, target: File, onLine: (String) -> Unit) {
         var url = URL(component.url)
         var connection: HttpURLConnection
         var redirects = 0
@@ -279,16 +279,19 @@ class RuntimeManager(context: Context) {
                 val buffer = ByteArray(64 * 1024)
                 var done = 0L
                 var lastReport = 0L
+                val reportStep = if (total > 0) maxOf(1024L * 1024, total / 20) else 2L * 1024 * 1024
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
                     output.write(buffer, 0, read)
                     done += read
-                    if (done - lastReport >= 512 * 1024) {
+                    if (done - lastReport >= reportStep && (total <= 0 || done < total)) {
                         lastReport = done
-                        AppState.installProgress =
+                        val progress =
                             if (total > 0) "${component.name}: $done dari $total byte"
                             else "${component.name}: $done byte"
+                        AppState.installProgress = progress
+                        onLine(progress)
                     }
                 }
                 AppState.installProgress =
