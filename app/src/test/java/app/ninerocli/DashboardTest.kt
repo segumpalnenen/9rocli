@@ -23,6 +23,35 @@ class DashboardTest {
     }
 
     @Test
+    fun dashboardLogUrlsAreTruncated() {
+        val longUrl = "https://www.google-analytics.com/g/collect?" + "x".repeat(300)
+        val truncated = truncateDashboardLogUrl(longUrl)
+        assertTrue(truncated.length == DASHBOARD_LOG_URL_MAX + 3)
+        assertTrue(truncated.endsWith("..."))
+        assertTrue(truncateDashboardLogUrl("http://127.0.0.1:20128/dashboard") ==
+            "http://127.0.0.1:20128/dashboard")
+        assertTrue(truncateDashboardLogUrl(null) == "")
+    }
+
+    @Test
+    fun dashboardUserAgentIsMobileChrome() {
+        assertTrue(DASHBOARD_USER_AGENT.contains("Android"))
+        assertTrue(DASHBOARD_USER_AGENT.contains("Mobile Safari"))
+        assertFalse(DASHBOARD_USER_AGENT.contains("; wv"))
+        assertFalse(DASHBOARD_USER_AGENT.contains("X11"))
+    }
+
+    @Test
+    fun domProbeCollectsLayoutFacts() {
+        assertTrue(DASHBOARD_DOM_PROBE.contains("document.title"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("window.innerWidth"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("textLength"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("substring(0,200)"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("scrollHeight"))
+        assertTrue(DASHBOARD_DOM_PROBE.contains("bodyElements"))
+    }
+
+    @Test
     fun noisyRouterLinesAreNotStatusLines() {
         assertFalse(
             ProotCommand.isRelevantRouterLine("[12:27:07] [AUTH] Invalid API key (requireApiKey=true)")

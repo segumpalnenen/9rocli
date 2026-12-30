@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Message
+import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -22,7 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,7 +43,23 @@ import androidx.compose.ui.viewinterop.AndroidView
 const val DASHBOARD_URL = "http://127.0.0.1:20128/dashboard"
 
 const val DASHBOARD_USER_AGENT =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+const val DASHBOARD_LOG_URL_MAX = 120
+
+fun truncateDashboardLogUrl(url: String?): String {
+    val text = url.orEmpty()
+    return if (text.length <= DASHBOARD_LOG_URL_MAX) text else text.take(DASHBOARD_LOG_URL_MAX) + "..."
+}
+
+const val DASHBOARD_DOM_PROBE =
+    "(function(){var t=(document.body&&document.body.innerText)?document.body.innerText:'';" +
+        "var clean=t.replace(/\\s+/g,' ').trim();" +
+        "return JSON.stringify({title:document.title,href:location.href," +
+        "innerWidth:window.innerWidth,innerHeight:window.innerHeight," +
+        "textLength:t.length,textStart:clean.substring(0,200)," +
+        "scrollHeight:document.documentElement?document.documentElement.scrollHeight:0," +
+        "bodyElements:document.body?document.body.getElementsByTagName('*').length:0});})()"
 
 fun isLocalDashboardUrl(url: String?): Boolean {
     if (url.isNullOrBlank()) return false
@@ -65,22 +81,31 @@ fun DashboardScreen() {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageFailed by remember { mutableStateOf(false) }
-    var loadedOnce by remember { mutableStateOf(false) }
+    var autoLoaded by remember { mutableStateOf(false) }
+    val lastDomProbeAt = remember { java.util.concurrent.atomic.AtomicLong(0L) }
 
     fun openExternal(url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            LogStore.append("[dashboard] URL eksternal dibuka di browser sistem: $url")
+            LogStore.append(
+                "[dashboard] URL eksternal dibuka di browser sistem: ${truncateDashboardLogUrl(url)}"
+            )
         } catch (error: Exception) {
-            LogStore.append("[dashboard] Gagal membuka URL eksternal $url: ${error.message}")
+            LogStore.append(
+                "[dashboard] Gagal membuka URL eksternal ${truncateDashboardLogUrl(url)}: ${error.message}"
+            )
         }
     }
 
     LaunchedEffect(AppState.routerHealthy, webView) {
+        if (!AppState.routerHealthy) {
+            autoLoaded = false
+            return@LaunchedEffect
+        }
         val view = webView ?: return@LaunchedEffect
-        if (AppState.routerHealthy && (!loadedOnce || pageFailed)) {
+        if (!autoLoaded) {
+            autoLoaded = true
             pageFailed = false
-            loadedOnce = true
             LogStore.append("[dashboard] 9Router sehat, memuat $DASHBOARD_URL")
             view.loadUrl(DASHBOARD_URL)
         }
@@ -93,16 +118,21 @@ fun DashboardScreen() {
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+        Text("Dashboard 9Router", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkText)
+        Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Dashboard 9Router", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkText)
-            GhostGlassButton(text = "Muat Ulang", enabled = true) {
+            GhostGlassButton(text = "Buka di Browser", enabled = true, modifier = Modifier.weight(1f)) {
+                openExternal(DASHBOARD_URL)
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            GhostGlassButton(text = "Muat Ulang", enabled = true, modifier = Modifier.weight(1f)) {
                 webView?.let { view ->
                     pageFailed = false
-                    loadedOnce = true
+                    autoLoaded = true
                     view.clearCache(true)
                     LogStore.append("[dashboard] Muat ulang manual, cache dibersihkan: $DASHBOARD_URL")
                     view.loadUrl(DASHBOARD_URL)
@@ -116,16 +146,22 @@ fun DashboardScreen() {
         } else if (!AppState.routerHealthy) {
             Text("9Router sedang menyalakan, dashboard dimuat sendiri begitu siap.", color = MutedText)
             Spacer(modifier = Modifier.height(12.dp))
+        } else if (pageFailed) {
+            Text(
+                "Dashboard gagal dimuat. Tekan Muat Ulang, atau Buka di Browser.",
+                color = MutedText
+            )
+            Spacer(modifier = Modifier.height(12.dp))
         }
         SolidPanel(modifier = Modifier.fillMaxSize()) {
             AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(14.dp)),
+                modifier = Modifier.fillMaxSize(),
                 factory = { factoryContext ->
                     val cookies = CookieManager.getInstance()
                     cookies.setAcceptCookie(true)
                     WebView(factoryContext).apply {
+                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                        setInitialScale(0)
                         setBackgroundColor(AndroidColor.parseColor("#05080F"))
                         cookies.setAcceptThirdPartyCookies(this, true)
                         settings.javaScriptEnabled = true
@@ -135,8 +171,6 @@ fun DashboardScreen() {
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.mediaPlaybackRequiresUserGesture = false
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.javaScriptCanOpenWindowsAutomatically = true
@@ -155,7 +189,22 @@ fun DashboardScreen() {
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 CookieManager.getInstance().flush()
-                                LogStore.append("[dashboard] Selesai memuat: $url")
+                                LogStore.append(
+                                    "[dashboard] Selesai memuat: ${truncateDashboardLogUrl(url)}"
+                                )
+                                if (!isLocalDashboardUrl(url)) return
+                                val now = System.currentTimeMillis()
+                                val previous = lastDomProbeAt.get()
+                                if (now - previous < 5000L) return
+                                if (!lastDomProbeAt.compareAndSet(previous, now)) return
+                                view.postDelayed({
+                                    if (view.url != url) return@postDelayed
+                                    view.evaluateJavascript(DASHBOARD_DOM_PROBE) { result ->
+                                        LogStore.append(
+                                            "[dashboard-dom] " + (result ?: "hasil kosong")
+                                        )
+                                    }
+                                }, 1500L)
                             }
 
                             override fun onReceivedError(
@@ -164,7 +213,8 @@ fun DashboardScreen() {
                                 error: WebResourceError
                             ) {
                                 LogStore.append(
-                                    "[dashboard] Error ${error.errorCode} ${error.description} pada ${request.url}" +
+                                    "[dashboard] Error ${error.errorCode} ${error.description} pada " +
+                                        truncateDashboardLogUrl(request.url.toString()) +
                                         if (request.isForMainFrame) " (halaman utama)" else ""
                                 )
                                 if (request.isForMainFrame) pageFailed = true
@@ -176,7 +226,8 @@ fun DashboardScreen() {
                                 errorResponse: WebResourceResponse
                             ) {
                                 LogStore.append(
-                                    "[dashboard] HTTP ${errorResponse.statusCode} ${errorResponse.reasonPhrase} pada ${request.url}" +
+                                    "[dashboard] HTTP ${errorResponse.statusCode} ${errorResponse.reasonPhrase} pada " +
+                                        truncateDashboardLogUrl(request.url.toString()) +
                                         if (request.isForMainFrame) " (halaman utama)" else ""
                                 )
                                 if (request.isForMainFrame) pageFailed = true
@@ -187,7 +238,8 @@ fun DashboardScreen() {
                                 LogStore.append(
                                     "[dashboard] console ${consoleMessage.messageLevel()}: " +
                                         "${consoleMessage.message()} " +
-                                        "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                                        "(${truncateDashboardLogUrl(consoleMessage.sourceId())}" +
+                                        ":${consoleMessage.lineNumber()})"
                                 )
                                 return true
                             }
@@ -226,11 +278,7 @@ fun DashboardScreen() {
                         }
                         clearCache(true)
                         webView = this
-                        if (AppState.routerHealthy) {
-                            loadedOnce = true
-                            LogStore.append("[dashboard] Memuat $DASHBOARD_URL")
-                            loadUrl(DASHBOARD_URL)
-                        } else {
+                        if (!AppState.routerHealthy) {
                             LogStore.append("[dashboard] Menunggu 9Router sehat sebelum memuat dashboard.")
                         }
                     }
