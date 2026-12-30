@@ -1,12 +1,21 @@
 package app.ninerocli
 
+import android.content.Context
+import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -16,59 +25,55 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
+import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 
 @Composable
 fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusRequester = remember { FocusRequester() }
+    val inputMethodManager = remember(context) {
+        context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+    }
+    var inputView by remember(session.key) { mutableStateOf<EditText?>(null) }
+    val inputViewRef = rememberUpdatedState(inputView)
+    val inputState = remember(session.key) { TerminalInputState() }
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     var scrollOffset by remember(session.key) { mutableStateOf(0) }
     var ctrlArmed by remember(session.key) { mutableStateOf(false) }
     var blinkOn by remember { mutableStateOf(true) }
-    var field by remember(session.key) {
-        mutableStateOf(TextFieldValue(" ", TextRange(1)))
-    }
     val version = session.version
     val snapshot = remember(version, scrollOffset) {
         session.emulator.snapshot(scrollOffset)
@@ -100,11 +105,8 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
     }
 
     LaunchedEffect(session.key) {
-        try {
-            focusRequester.requestFocus()
-        } catch (_: Exception) {
-        }
-        keyboard?.show()
+        delay(300)
+        showKeyboard(inputViewRef.value, inputMethodManager, "terminal dibuka")
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -154,6 +156,34 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
         }
     }
 
+    val sendRawRef = rememberUpdatedState { text: String -> sendRaw(text) }
+    val sendInsertedRef = rememberUpdatedState { text: String -> sendInserted(text) }
+    val ctrlArmedRef = rememberUpdatedState(ctrlArmed)
+    val appCursorKeysRef = rememberUpdatedState(session.emulator.appCursorKeys)
+    val clearCtrlRef = rememberUpdatedState { ctrlArmed = false }
+
+    fun refocusAfterSpecialKey() {
+        val view = inputView ?: return
+        view.requestFocus()
+        if (imeVisible) {
+            inputMethodManager.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+        }
+    }
+
+    fun toggleKeyboard() {
+        val view = inputView
+        if (view == null) {
+            LogStore.append("[keyboard] tombol Keyboard ditekan, EditText belum terpasang")
+            return
+        }
+        if (imeVisible) {
+            val hidden = inputMethodManager.hideSoftInputFromWindow(view.windowToken, 0)
+            LogStore.append("[keyboard] sembunyikan keyboard, hasil=$hidden")
+        } else {
+            showKeyboard(view, inputMethodManager, "tombol Keyboard")
+        }
+    }
+
     Column(modifier = modifier) {
         Box(
             modifier = Modifier
@@ -162,6 +192,11 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(16.dp))
                 .background(Color(TerminalEmulator.DEFAULT_BG))
                 .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+                .pointerInput(session.key) {
+                    detectTapGestures {
+                        showKeyboard(inputViewRef.value, inputMethodManager, "tap terminal")
+                    }
+                }
         ) {
             Canvas(
                 modifier = Modifier
@@ -171,15 +206,6 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
                         val cols = (size.width / cellWidth).toInt().coerceIn(10, 300)
                         val rows = (size.height / cellHeight).toInt().coerceIn(3, 200)
                         session.resize(cols, rows)
-                    }
-                    .pointerInput(session.key) {
-                        detectTapGestures {
-                            try {
-                                focusRequester.requestFocus()
-                            } catch (_: Exception) {
-                            }
-                            keyboard?.show()
-                        }
                     }
                     .pointerInput(session.key, cellHeight) {
                         var accumulated = 0f
@@ -280,64 +306,106 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
                     }
                 }
             }
-            BasicTextField(
-                value = field,
-                onValueChange = { newValue ->
-                    if (newValue.composition != null) {
-                        field = newValue
-                    } else {
-                        val oldText = field.text
-                        val newText = newValue.text
-                        when {
-                            newText == oldText -> Unit
-                            newText.length < oldText.length && oldText.startsWith(newText) -> {
-                                repeat(oldText.length - newText.length) {
-                                    sendRaw("\u007F")
+            AndroidView(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .size(1.dp),
+                factory = { factoryContext ->
+                    EditText(factoryContext).apply {
+                        layoutParams = android.view.ViewGroup.LayoutParams(1, 1)
+                        visibility = android.view.View.VISIBLE
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        setSingleLine(false)
+                        maxLines = 1
+                        setHorizontallyScrolling(true)
+                        inputType = InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                            EditorInfo.IME_ACTION_NONE
+                        setTextColor(AndroidColor.TRANSPARENT)
+                        setHintTextColor(AndroidColor.TRANSPARENT)
+                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        setCursorVisible(false)
+                        textSize = 1f
+                        gravity = Gravity.TOP or Gravity.START
+                        setPadding(0, 0, 0, 0)
+                        setText(TERMINAL_INPUT_SENTINEL)
+                        setSelection(TERMINAL_INPUT_SENTINEL.length)
+                        setOnFocusChangeListener { _, hasFocus ->
+                            LogStore.append("[keyboard] fokus EditText berubah, fokus=$hasFocus")
+                        }
+                        addTextChangedListener(object : TextWatcher {
+                            override fun beforeTextChanged(
+                                text: CharSequence?,
+                                start: Int,
+                                count: Int,
+                                after: Int
+                            ) {
+                            }
+
+                            override fun onTextChanged(
+                                text: CharSequence?,
+                                start: Int,
+                                before: Int,
+                                count: Int
+                            ) {
+                            }
+
+                            override fun afterTextChanged(editable: Editable?) {
+                                if (editable == null || inputState.resetting) return
+                                val composingStart =
+                                    BaseInputConnection.getComposingSpanStart(editable)
+                                val composingEnd =
+                                    BaseInputConnection.getComposingSpanEnd(editable)
+                                if (composingStart >= 0 && composingEnd > composingStart) {
+                                    inputState.composing = true
+                                    return
+                                }
+                                val newText = editable.toString()
+                                val diff = terminalInputDiff(inputState.text, newText)
+                                repeat(diff.deletions) {
+                                    sendRawRef.value("\u007F")
+                                }
+                                if (diff.inserted.isNotEmpty()) {
+                                    sendInsertedRef.value(diff.inserted)
+                                }
+                                inputState.composing = false
+                                inputState.text = TERMINAL_INPUT_SENTINEL
+                                inputState.resetting = true
+                                try {
+                                    editable.replace(
+                                        0,
+                                        editable.length,
+                                        TERMINAL_INPUT_SENTINEL
+                                    )
+                                    setSelection(TERMINAL_INPUT_SENTINEL.length)
+                                } finally {
+                                    inputState.resetting = false
                                 }
                             }
-                            newText.startsWith(oldText) -> {
-                                sendInserted(newText.drop(oldText.length))
-                            }
-                            else -> {
-                                var prefix = 0
-                                while (prefix < minOf(oldText.length, newText.length) &&
-                                    oldText[prefix] == newText[prefix]
-                                ) {
-                                    prefix++
-                                }
-                                repeat(oldText.length - prefix) {
-                                    sendRaw("\u007F")
-                                }
-                                sendInserted(newText.drop(prefix))
+                        })
+                        setOnKeyListener { _, _, event ->
+                            if (event.action != android.view.KeyEvent.ACTION_DOWN) {
+                                false
+                            } else {
+                                handleTerminalKey(
+                                    event,
+                                    appCursorKeysRef.value,
+                                    ctrlArmedRef.value,
+                                    onCtrlConsumed = { clearCtrlRef.value() },
+                                    send = { sendRawRef.value(it) }
+                                )
                             }
                         }
-                        field = TextFieldValue(" ", TextRange(1))
+                        inputView = this
                     }
                 },
-                modifier = Modifier
-                    .size(1.dp)
-                    .alpha(0f)
-                    .focusRequester(focusRequester)
-                    .focusable()
-                    .onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown) {
-                            false
-                        } else {
-                            handleTerminalKey(
-                                event.nativeKeyEvent,
-                                session.emulator.appCursorKeys,
-                                ctrlArmed,
-                                onCtrlConsumed = { ctrlArmed = false },
-                                send = { sendRaw(it) }
-                            )
-                        }
-                    },
-                keyboardOptions = KeyboardOptions(
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Ascii,
-                    imeAction = ImeAction.None
-                ),
-                singleLine = false
+                update = { view ->
+                    if (inputView !== view) inputView = view
+                }
             )
         }
         Row(
@@ -347,16 +415,20 @@ fun ClaudeTerminalView(session: PtySession, modifier: Modifier = Modifier) {
                 .padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TermKey("Esc") { sendRaw("\u001B") }
-            TermKey("Tab") { sendRaw("\t") }
-            TermKey("Ctrl", active = ctrlArmed) { ctrlArmed = !ctrlArmed }
-            TermKey("←") { sendRaw(arrowSequence('D')) }
-            TermKey("↑") { sendRaw(arrowSequence('A')) }
-            TermKey("↓") { sendRaw(arrowSequence('B')) }
-            TermKey("→") { sendRaw(arrowSequence('C')) }
-            TermKey("Enter") { sendRaw("\r") }
-            TermKey("^C") { sendRaw("\u0003") }
-            TermKey("Tempel") { pasteClipboard() }
+            TermKey("Keyboard", active = imeVisible) { toggleKeyboard() }
+            TermKey("Esc") { sendRaw("\u001B"); refocusAfterSpecialKey() }
+            TermKey("Tab") { sendRaw("\t"); refocusAfterSpecialKey() }
+            TermKey("Ctrl", active = ctrlArmed) {
+                ctrlArmed = !ctrlArmed
+                refocusAfterSpecialKey()
+            }
+            TermKey("←") { sendRaw(arrowSequence('D')); refocusAfterSpecialKey() }
+            TermKey("↑") { sendRaw(arrowSequence('A')); refocusAfterSpecialKey() }
+            TermKey("↓") { sendRaw(arrowSequence('B')); refocusAfterSpecialKey() }
+            TermKey("→") { sendRaw(arrowSequence('C')); refocusAfterSpecialKey() }
+            TermKey("Enter") { sendRaw("\r"); refocusAfterSpecialKey() }
+            TermKey("^C") { sendRaw("\u0003"); refocusAfterSpecialKey() }
+            TermKey("Tempel") { pasteClipboard(); refocusAfterSpecialKey() }
         }
     }
 }
@@ -385,6 +457,54 @@ private fun TermKey(label: String, active: Boolean = false, onClick: () -> Unit)
             fontSize = 13.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal
         )
+    }
+}
+
+const val TERMINAL_INPUT_SENTINEL = " "
+
+class TerminalInputState {
+    var text: String = TERMINAL_INPUT_SENTINEL
+    var composing: Boolean = false
+    var resetting: Boolean = false
+}
+
+data class TerminalInputDiff(val deletions: Int, val inserted: String)
+
+fun terminalInputDiff(oldText: String, newText: String): TerminalInputDiff {
+    if (newText == oldText) return TerminalInputDiff(0, "")
+    var prefix = 0
+    while (prefix < minOf(oldText.length, newText.length) &&
+        oldText[prefix] == newText[prefix]
+    ) {
+        prefix++
+    }
+    return TerminalInputDiff(
+        deletions = oldText.length - prefix,
+        inserted = newText.drop(prefix)
+    )
+}
+
+fun showKeyboard(view: EditText?, manager: InputMethodManager, reason: String) {
+    if (view == null) {
+        LogStore.append("[keyboard] tampilkan keyboard ($reason), EditText belum terpasang")
+        return
+    }
+    val focused = view.requestFocus()
+    val shown = manager.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+    LogStore.append(
+        "[keyboard] tampilkan keyboard ($reason), fokus=$focused, " +
+            "hasFocus=${view.hasFocus()}, showSoftInput=$shown"
+    )
+    if (!shown) {
+        view.postDelayed({
+            val retryFocused = view.requestFocus()
+            val retryShown = manager.showSoftInput(view, InputMethodManager.SHOW_FORCED)
+            LogStore.append(
+                "[keyboard] coba lagi tampilkan keyboard ($reason), " +
+                    "fokus=$retryFocused, hasFocus=${view.hasFocus()}, " +
+                    "showSoftInput=$retryShown"
+            )
+        }, 250L)
     }
 }
 

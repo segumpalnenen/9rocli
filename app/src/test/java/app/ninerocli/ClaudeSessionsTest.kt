@@ -3,6 +3,8 @@ package app.ninerocli
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class ClaudeSessionsTest {
 
@@ -74,5 +76,37 @@ class ClaudeSessionsTest {
         val title = ClaudeSessions.cleanTitle("a".repeat(100))
         assertEquals(64, title.length)
         assertTrue(title.endsWith("..."))
+    }
+
+    @Test
+    fun listSessionsScansAllProjectsNewestFirst() {
+        val root = Files.createTempDirectory("9rocli-sessions").toFile()
+        try {
+            val projectA = File(root, "-root-workspace").apply { mkdirs() }
+            val projectB = File(root, "-root-lain").apply { mkdirs() }
+            val old = File(projectA, "lama.jsonl")
+            old.writeText(
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Sesi lama\"}}"
+            )
+            old.setLastModified(1000L)
+            val fresh = File(projectB, "baru.jsonl")
+            fresh.writeText(
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Sesi baru\"}}"
+            )
+            fresh.setLastModified(2000L)
+            File(projectA, "bukan-sesi.txt").writeText("abaikan")
+            File(root, "di-akar.jsonl").writeText(
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Akar\"}}"
+            )
+            val subagents = File(projectA, "lama/subagents").apply { mkdirs() }
+            File(subagents, "agen.jsonl").writeText(
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"Subagen\"}}"
+            )
+            val sessions = ClaudeSessions.listSessions(root)
+            assertEquals(listOf("baru", "lama"), sessions.map { it.id })
+            assertEquals("Sesi baru", sessions[0].title)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

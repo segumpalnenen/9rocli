@@ -19,6 +19,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,9 +39,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -112,6 +119,11 @@ fun isLocalDashboardUrl(url: String?): Boolean {
 @Composable
 fun DashboardScreen() {
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("9rocli", 0) }
+    var renderFast by remember {
+        mutableStateOf(prefs.getBoolean("dashboard_render_fast", true))
+    }
+    val renderFastRef = rememberUpdatedState(renderFast)
     var webView by remember { mutableStateOf<WebView?>(null) }
     var pageFailed by remember { mutableStateOf(false) }
     var autoLoaded by remember { mutableStateOf(false) }
@@ -127,6 +139,23 @@ fun DashboardScreen() {
             LogStore.append(
                 "[dashboard] Gagal membuka URL eksternal ${truncateDashboardLogUrl(url)}: ${error.message}"
             )
+        }
+    }
+
+    fun applyRenderMode(fast: Boolean) {
+        renderFast = fast
+        prefs.edit().putBoolean("dashboard_render_fast", fast).apply()
+        val layerType = if (fast) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_SOFTWARE
+        LogStore.append(
+            "[dashboard] mode render " +
+                if (fast) "cepat (hardware)" else "kompatibel (software)"
+        )
+        webView?.let { view ->
+            view.setLayerType(layerType, null)
+            view.invalidate()
+            pageFailed = false
+            autoLoaded = true
+            view.loadUrl(DASHBOARD_URL)
         }
     }
 
@@ -152,6 +181,28 @@ fun DashboardScreen() {
 
     Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
         Text("Dashboard 9Router", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkText)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                DashboardRenderChip("Render Cepat", renderFast) {
+                    if (!renderFast) applyRenderMode(true)
+                }
+                DashboardRenderChip("Render Kompatibel", !renderFast) {
+                    if (renderFast) applyRenderMode(false)
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -198,7 +249,11 @@ fun DashboardScreen() {
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         visibility = View.VISIBLE
-                        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                        setLayerType(
+                            if (renderFastRef.value) View.LAYER_TYPE_HARDWARE
+                            else View.LAYER_TYPE_SOFTWARE,
+                            null
+                        )
                         setInitialScale(0)
                         setBackgroundColor(AndroidColor.parseColor("#05080F"))
                         cookies.setAcceptThirdPartyCookies(this, true)
@@ -296,6 +351,11 @@ fun DashboardScreen() {
                                 resultMsg: Message
                             ): Boolean {
                                 val popup = WebView(factoryContext)
+                                popup.setLayerType(
+                                    if (renderFastRef.value) View.LAYER_TYPE_HARDWARE
+                                    else View.LAYER_TYPE_SOFTWARE,
+                                    null
+                                )
                                 popup.settings.javaScriptEnabled = true
                                 popup.settings.domStorageEnabled = true
                                 popup.settings.userAgentString = DASHBOARD_USER_AGENT
@@ -332,9 +392,33 @@ fun DashboardScreen() {
                 },
                 update = { view ->
                     view.visibility = View.VISIBLE
+                    val layerType = if (renderFast) {
+                        View.LAYER_TYPE_HARDWARE
+                    } else {
+                        View.LAYER_TYPE_SOFTWARE
+                    }
+                    if (view.layerType != layerType) {
+                        view.setLayerType(layerType, null)
+                        view.invalidate()
+                    }
                     view.onResume()
                 }
             )
         }
     }
+}
+
+@Composable
+private fun DashboardRenderChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Color(0xFF0B1220) else InkText,
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) Color.White else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+    )
 }

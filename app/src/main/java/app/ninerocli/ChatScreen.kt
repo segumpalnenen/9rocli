@@ -67,7 +67,7 @@ fun ChatScreen(onTerminalOpenChange: (Boolean) -> Unit = {}) {
     DisposableEffect(Unit) {
         onDispose { onTerminalOpenChange(false) }
     }
-    LaunchedEffect(listVersion, openRequest) {
+    LaunchedEffect(listVersion, openRequest, active?.running) {
         if (openRequest == null) {
             sessions = withContext(Dispatchers.IO) {
                 ClaudeSessions.listSessions(manager.claudeProjectsDir())
@@ -228,10 +228,26 @@ fun ChatScreen(onTerminalOpenChange: (Boolean) -> Unit = {}) {
                 }
             }
         }
-        Text("Sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkText)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Sesi", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = InkText)
+            Text(
+                "Muat Ulang",
+                color = AccentGreen,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clickable { listVersion++ }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
         if (sessions.isEmpty()) {
             Text(
-                "Belum ada sesi. Tekan Sesi Baru untuk membuka terminal Claude.",
+                "Belum ada sesi tersimpan. Sesi baru tercatat di list setelah " +
+                    "prompt pertama terkirim di terminal Claude.",
                 color = MutedText
             )
         }
