@@ -9,6 +9,7 @@ import java.security.MessageDigest
 class RuntimeManager(context: Context) {
 
     val filesDir: File = context.filesDir
+    val nativeLibDir: String = context.applicationInfo.nativeLibraryDir
     val runtimeDir = File(filesDir, "runtime")
     val rootfsDir = File(filesDir, "rootfs")
     val workspaceDir = File(filesDir, "workspace")
@@ -343,6 +344,34 @@ class RuntimeManager(context: Context) {
             }
         }
         return process
+    }
+
+    fun startPtyProcess(guestCommand: String, cols: Int, rows: Int): Process {
+        ensureDirs()
+        val helper = File(nativeLibDir, "libptyhelper.so")
+        check(helper.exists()) { "helper PTY tidak ditemukan di ${helper.absolutePath}" }
+        val guest = ProotCommand.build(
+            prootFile.absolutePath,
+            rootfsDir.absolutePath,
+            workspaceDir.absolutePath,
+            guestCommand
+        )
+        val command = listOf(
+            helper.absolutePath,
+            cols.coerceIn(10, 300).toString(),
+            rows.coerceIn(3, 200).toString(),
+            "--"
+        ) + guest
+        val builder = ProcessBuilder(command)
+        builder.redirectErrorStream(false)
+        val env = builder.environment()
+        env["LD_LIBRARY_PATH"] = libDir.absolutePath
+        env["PROOT_LOADER"] = loaderFile.absolutePath
+        env["PROOT_TMP_DIR"] = tmpDir.absolutePath
+        env["HOME"] = filesDir.absolutePath
+        env["TERM"] = "xterm-256color"
+        env["PATH"] = "/system/bin:/system/xbin"
+        return builder.start()
     }
 
     fun runGuest(

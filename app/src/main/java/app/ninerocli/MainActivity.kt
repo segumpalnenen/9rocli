@@ -274,6 +274,7 @@ fun GlassTextField(
 fun AppScreen() {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
+    var chatTerminalOpen by remember { mutableStateOf(false) }
     val tabs = listOf("Chat", "Beranda", "Dashboard", "Terminal", "Log")
     LaunchedEffect(AppState.runtimeReady) {
         if (AppState.runtimeReady && !AppState.routerRunning && !AppState.routerAutoStartDone) {
@@ -291,14 +292,14 @@ fun AppScreen() {
                         .fillMaxWidth()
                 ) {
                     when (tab) {
-                        0 -> ChatScreen()
+                        0 -> ChatScreen { open -> chatTerminalOpen = open }
                         1 -> HomeScreen()
                         2 -> DashboardScreen()
                         3 -> TerminalScreen()
                         else -> LogScreen()
                     }
                 }
-                GlassCard(
+                if (!(tab == 0 && chatTerminalOpen)) GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 12.dp)

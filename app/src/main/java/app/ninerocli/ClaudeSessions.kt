@@ -227,6 +227,15 @@ object ClaudeSessions {
         return builder.toString()
     }
 
+    fun buildTerminalCommand(resumeSessionId: String?, acceptEdits: Boolean): String {
+        val builder = StringBuilder("exec claude")
+        if (!resumeSessionId.isNullOrBlank()) {
+            builder.append(" --resume ").append(ProotCommand.shellQuote(resumeSessionId))
+        }
+        if (acceptEdits) builder.append(" --permission-mode acceptEdits")
+        return builder.toString()
+    }
+
     fun withDashboardGuidance(error: String): String {
         val lower = error.lowercase()
         val authProblem = listOf(

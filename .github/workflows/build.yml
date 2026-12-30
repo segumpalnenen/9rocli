@@ -17,6 +17,10 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Install cross compiler for PTY helper
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - name: Build PTY helper
+        run: ./native/build-ptyhelper.sh
       - name: Build debug APK
         run: ./gradlew assembleDebug testDebugUnitTest
       - name: Upload APK
