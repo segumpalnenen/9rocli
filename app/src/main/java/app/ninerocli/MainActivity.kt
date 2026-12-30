@@ -26,8 +26,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -46,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -238,44 +235,11 @@ fun GhostGlassButton(
 }
 
 @Composable
-fun GlassTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    singleLine: Boolean = false,
-    minLines: Int = 1,
-    password: Boolean = false
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = singleLine,
-        minLines = minLines,
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        shape = RoundedCornerShape(18.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = InkText,
-            unfocusedTextColor = InkText,
-            focusedLabelColor = AccentBlue,
-            unfocusedLabelColor = MutedText,
-            focusedBorderColor = Color.White.copy(alpha = 0.80f),
-            unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
-            focusedContainerColor = Color.White.copy(alpha = 0.10f),
-            unfocusedContainerColor = Color.White.copy(alpha = 0.07f),
-            cursorColor = AccentBlue
-        ),
-        modifier = modifier.fillMaxWidth()
-    )
-}
-
-@Composable
 fun AppScreen() {
     val context = LocalContext.current
     var tab by remember { mutableStateOf(0) }
     var chatTerminalOpen by remember { mutableStateOf(false) }
-    val tabs = listOf("Chat", "Beranda", "Dashboard", "Terminal", "Log")
+    val tabs = listOf("Chat", "Beranda", "Dashboard", "Log")
     LaunchedEffect(AppState.runtimeReady) {
         if (AppState.runtimeReady && !AppState.routerRunning && !AppState.routerAutoStartDone) {
             RouterService.start(context)
@@ -295,7 +259,6 @@ fun AppScreen() {
                         0 -> ChatScreen { open -> chatTerminalOpen = open }
                         1 -> HomeScreen()
                         2 -> DashboardScreen()
-                        3 -> TerminalScreen()
                         else -> LogScreen()
                     }
                 }
@@ -547,77 +510,6 @@ fun HomeScreen() {
         )
     }
 }
-@Composable
-fun TerminalScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val manager = remember { RuntimeManager(context.applicationContext) }
-    var command by remember { mutableStateOf("") }
-    var output by remember { mutableStateOf("") }
-    var running by remember { mutableStateOf(false) }
-    var processRef by remember { mutableStateOf<Process?>(null) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Terminal", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = InkText)
-        if (!AppState.runtimeReady) Text("Runtime belum siap.", color = DangerRed)
-        GlassTextField(
-            value = command,
-            onValueChange = { command = it },
-            label = "Perintah",
-            singleLine = true
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PrimaryGlassButton(
-                text = if (running) "Berjalan..." else "Jalankan",
-                enabled = !running && command.isNotBlank(),
-                modifier = Modifier.weight(1f)
-            ) {
-                running = true
-                output += "\n$ $command\n"
-                val sent = command
-                scope.launch {
-                    try {
-                        val code = withContext(Dispatchers.IO) {
-                            manager.runGuest(
-                                sent,
-                                onLine = { line ->
-                                    scope.launch(Dispatchers.Main) {
-                                        output += line + "\n"
-                                    }
-                                },
-                                registerProcess = { processRef = it }
-                            )
-                        }
-                        output += "[Kode keluar: $code]\n"
-                    } catch (error: Exception) {
-                        output += "Gagal: ${error.message}\n"
-                    } finally {
-                        running = false
-                        processRef = null
-                    }
-                }
-            }
-            GhostGlassButton(
-                text = "Batalkan",
-                enabled = running,
-                modifier = Modifier.weight(1f)
-            ) {
-                processRef?.destroy()
-            }
-        }
-        if (output.isNotEmpty()) {
-            SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                Text(output, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Color(0xFFD1FAE5))
-            }
-        }
-    }
-}
-
 @Composable
 fun LogScreen() {
     val version = AppState.logVersion
