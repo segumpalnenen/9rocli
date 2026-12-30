@@ -226,4 +226,19 @@ object ClaudeSessions {
         if (acceptEdits) builder.append(" --permission-mode acceptEdits")
         return builder.toString()
     }
+
+    fun withDashboardGuidance(error: String): String {
+        val lower = error.lowercase()
+        val authProblem = listOf(
+            "401",
+            "invalid api key",
+            "authentication",
+            "unauthorized",
+            "api key"
+        ).any { lower.contains(it) }
+        if (!authProblem) return error
+        return error.trimEnd() +
+            "\n\nKey yang dipakai Claude belum diterima 9Router. Buka tab Dashboard, " +
+            "lalu CLI Tools, Claude Code, Apply supaya key asli tertulis, kemudian kirim lagi."
+    }
 }

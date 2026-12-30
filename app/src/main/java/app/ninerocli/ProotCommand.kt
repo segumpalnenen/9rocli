@@ -44,6 +44,16 @@ object ProotCommand {
         return "'" + value.replace("'", "'\\''") + "'"
     }
 
+    fun isRelevantRouterLine(line: String): Boolean {
+        val noisy = listOf(
+            "[AUTH] Invalid API key",
+            "No tray icon",
+            "no graphical session",
+            "better-sqlite3 unavailable"
+        )
+        return noisy.none { line.contains(it) }
+    }
+
     fun stripAnsi(text: String): String {
         return text
             .replace(Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]"), "")

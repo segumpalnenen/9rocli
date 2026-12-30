@@ -442,14 +442,16 @@ fun ChatDetailScreen(
                             }
                         }
                         if (resultError && resultText.isNotEmpty()) {
-                            errorText = resultText
+                            errorText = ClaudeSessions.withDashboardGuidance(resultText)
                         } else if (!sawDelta && !sawAssistant && streamingText.isEmpty()) {
                             val raw = ProotCommand.stripAnsi(rawLines.joinToString("\n")).trim()
                             when {
                                 resultText.isNotEmpty() -> streamingText = resultText
                                 raw.isNotEmpty() -> errorText =
-                                    "Claude selesai dengan kode keluar $code. Output:\n" +
-                                        raw.takeLast(4000)
+                                    ClaudeSessions.withDashboardGuidance(
+                                        "Claude selesai dengan kode keluar $code. Output:\n" +
+                                            raw.takeLast(4000)
+                                    )
                                 code != 0 -> errorText =
                                     "Claude gagal, kode keluar $code, tanpa output. " +
                                         "Periksa 9Router berjalan, lalu atur provider dan model di tab Dashboard."

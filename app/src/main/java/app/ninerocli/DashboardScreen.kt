@@ -1,0 +1,244 @@
+package app.ninerocli
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.Message
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+
+const val DASHBOARD_URL = "http://127.0.0.1:20128/dashboard"
+
+const val DASHBOARD_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+fun isLocalDashboardUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val afterScheme = url.substringAfter("://", "")
+    if (afterScheme.isEmpty()) return false
+    val authority = afterScheme.substringBefore("/").substringBefore("?").substringBefore("#")
+    val hostPort = authority.substringAfterLast("@")
+    val host = if (hostPort.startsWith("[")) {
+        hostPort.substringBefore("]").removePrefix("[")
+    } else {
+        hostPort.substringBefore(":")
+    }.lowercase()
+    return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun DashboardScreen() {
+    val context = LocalContext.current
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var pageFailed by remember { mutableStateOf(false) }
+    var loadedOnce by remember { mutableStateOf(false) }
+
+    fun openExternal(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            LogStore.append("[dashboard] URL eksternal dibuka di browser sistem: $url")
+        } catch (error: Exception) {
+            LogStore.append("[dashboard] Gagal membuka URL eksternal $url: ${error.message}")
+        }
+    }
+
+    LaunchedEffect(AppState.routerHealthy, webView) {
+        val view = webView ?: return@LaunchedEffect
+        if (AppState.routerHealthy && (!loadedOnce || pageFailed)) {
+            pageFailed = false
+            loadedOnce = true
+            LogStore.append("[dashboard] 9Router sehat, memuat $DASHBOARD_URL")
+            view.loadUrl(DASHBOARD_URL)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.onPause()
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Dashboard 9Router", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkText)
+            GhostGlassButton(text = "Muat Ulang", enabled = true) {
+                webView?.let { view ->
+                    pageFailed = false
+                    loadedOnce = true
+                    view.clearCache(true)
+                    LogStore.append("[dashboard] Muat ulang manual, cache dibersihkan: $DASHBOARD_URL")
+                    view.loadUrl(DASHBOARD_URL)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        if (!AppState.routerRunning) {
+            Text("9Router belum berjalan. Tekan Mulai 9Router di Beranda.", color = MutedText)
+            Spacer(modifier = Modifier.height(12.dp))
+        } else if (!AppState.routerHealthy) {
+            Text("9Router sedang menyalakan, dashboard dimuat sendiri begitu siap.", color = MutedText)
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+        SolidPanel(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(14.dp)),
+                factory = { factoryContext ->
+                    val cookies = CookieManager.getInstance()
+                    cookies.setAcceptCookie(true)
+                    WebView(factoryContext).apply {
+                        setBackgroundColor(AndroidColor.parseColor("#05080F"))
+                        cookies.setAcceptThirdPartyCookies(this, true)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        @Suppress("DEPRECATION")
+                        settings.databaseEnabled = true
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(true)
+                        settings.userAgentString = DASHBOARD_USER_AGENT
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): Boolean {
+                                val url = request.url.toString()
+                                if (isLocalDashboardUrl(url)) return false
+                                openExternal(url)
+                                return true
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                CookieManager.getInstance().flush()
+                                LogStore.append("[dashboard] Selesai memuat: $url")
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                error: WebResourceError
+                            ) {
+                                LogStore.append(
+                                    "[dashboard] Error ${error.errorCode} ${error.description} pada ${request.url}" +
+                                        if (request.isForMainFrame) " (halaman utama)" else ""
+                                )
+                                if (request.isForMainFrame) pageFailed = true
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                errorResponse: WebResourceResponse
+                            ) {
+                                LogStore.append(
+                                    "[dashboard] HTTP ${errorResponse.statusCode} ${errorResponse.reasonPhrase} pada ${request.url}" +
+                                        if (request.isForMainFrame) " (halaman utama)" else ""
+                                )
+                                if (request.isForMainFrame) pageFailed = true
+                            }
+                        }
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                                LogStore.append(
+                                    "[dashboard] console ${consoleMessage.messageLevel()}: " +
+                                        "${consoleMessage.message()} " +
+                                        "(${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                                )
+                                return true
+                            }
+
+                            override fun onCreateWindow(
+                                view: WebView,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: Message
+                            ): Boolean {
+                                val popup = WebView(factoryContext)
+                                popup.settings.javaScriptEnabled = true
+                                popup.settings.domStorageEnabled = true
+                                popup.settings.userAgentString = DASHBOARD_USER_AGENT
+                                CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
+                                popup.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        popupView: WebView,
+                                        request: WebResourceRequest
+                                    ): Boolean {
+                                        val url = request.url.toString()
+                                        if (isLocalDashboardUrl(url)) {
+                                            view.loadUrl(url)
+                                        } else {
+                                            openExternal(url)
+                                        }
+                                        popup.destroy()
+                                        return true
+                                    }
+                                }
+                                val transport = resultMsg.obj as WebView.WebViewTransport
+                                transport.webView = popup
+                                resultMsg.sendToTarget()
+                                return true
+                            }
+                        }
+                        clearCache(true)
+                        webView = this
+                        if (AppState.routerHealthy) {
+                            loadedOnce = true
+                            LogStore.append("[dashboard] Memuat $DASHBOARD_URL")
+                            loadUrl(DASHBOARD_URL)
+                        } else {
+                            LogStore.append("[dashboard] Menunggu 9Router sehat sebelum memuat dashboard.")
+                        }
+                    }
+                },
+                update = { view ->
+                    view.onResume()
+                }
+            )
+        }
+    }
+}

@@ -27,6 +27,15 @@ class RouterService : Service() {
     @Volatile
     private var lastRouterLine = ""
 
+    @Volatile
+    private var restartRequested = false
+
+    @Volatile
+    private var gaveUp = false
+
+    @Volatile
+    private var watchdogRestarts = 0
+
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -38,7 +47,12 @@ class RouterService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("9Router berjalan di 127.0.0.1:20128"))
         if (process == null) {
             stopping = false
+            restartRequested = false
+            gaveUp = false
+            watchdogRestarts = 0
             AppState.routerRunning = true
+            AppState.routerHealthy = false
+            AppState.routerLastLine = ""
             AppState.routerStatus = "Menyalakan..."
             thread(name = "9router") { runRouter() }
             thread(name = "9router-health") { healthLoop() }
@@ -49,56 +63,130 @@ class RouterService : Service() {
     private fun runRouter() {
         val manager = RuntimeManager(applicationContext)
         var exitCode: Int? = null
-        try {
-            val started = manager.startGuestProcess(
-                "exec 9router --port 20128 --host 127.0.0.1 --no-browser --log --skip-update",
-                mapOf("PORT" to "20128", "HOSTNAME" to "127.0.0.1"),
-                keepStdinOpen = true
-            )
-            process = started
-            heldStdin = started.outputStream
-            LogStore.append("9Router dimulai (127.0.0.1:20128, tanpa menu interaktif).")
-            started.inputStream.bufferedReader().useLines { lines ->
-                lines.forEach { raw ->
-                    val clean = ProotCommand.stripAnsi(raw).trim()
-                    if (clean.isNotEmpty()) {
-                        lastRouterLine = clean
-                        AppState.routerLastLine = clean
-                    }
-                    LogStore.append("[9router] " + ProotCommand.stripAnsi(raw))
-                }
-            }
-            exitCode = started.waitFor()
-            LogStore.append("9Router berhenti, kode keluar $exitCode")
-        } catch (error: Exception) {
-            LogStore.append("9Router gagal jalan: ${error.message}")
-            lastRouterLine = error.message ?: "gagal jalan"
-            AppState.routerLastLine = lastRouterLine
-        } finally {
+        while (!stopping) {
+            exitCode = null
             try {
-                heldStdin?.close()
-            } catch (_: Exception) {
+                val started = manager.startGuestProcess(
+                    "exec 9router --port 20128 --host 127.0.0.1 --no-browser --log --skip-update",
+                    mapOf(
+                        "PORT" to "20128",
+                        "HOSTNAME" to "127.0.0.1",
+                        "NODE_OPTIONS" to "--max-old-space-size=768"
+                    ),
+                    keepStdinOpen = true
+                )
+                process = started
+                heldStdin = started.outputStream
+                LogStore.append("9Router dimulai (127.0.0.1:20128, tanpa menu interaktif).")
+                started.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val clean = ProotCommand.stripAnsi(raw).trim()
+                        if (clean.isNotEmpty() && ProotCommand.isRelevantRouterLine(clean)) {
+                            lastRouterLine = clean
+                            AppState.routerLastLine = clean
+                        }
+                        LogStore.append("[9router] " + ProotCommand.stripAnsi(raw))
+                    }
+                }
+                exitCode = started.waitFor()
+                LogStore.append("9Router berhenti, kode keluar $exitCode")
+            } catch (error: Exception) {
+                LogStore.append("9Router gagal jalan: ${error.message}")
+                lastRouterLine = error.message ?: "gagal jalan"
+                AppState.routerLastLine = lastRouterLine
+            } finally {
+                try {
+                    heldStdin?.close()
+                } catch (_: Exception) {
+                }
+                heldStdin = null
+                process = null
             }
-            heldStdin = null
-            process = null
-            AppState.routerRunning = false
-            AppState.routerHealthy = false
-            AppState.routerStatus = when {
-                stopping -> "Berhenti"
-                exitCode != null -> "Berhenti (kode keluar $exitCode)"
-                else -> "Berhenti (gagal jalan)"
+            if (restartRequested && !stopping) {
+                restartRequested = false
+                AppState.routerHealthy = false
+                AppState.routerStatus = "Tidak merespons, menyalakan ulang ($watchdogRestarts dari 2)"
+                LogStore.append("Watchdog menyalakan ulang 9Router, percobaan $watchdogRestarts dari 2.")
+                continue
             }
-            stopForeground(true)
-            stopSelf()
+            break
         }
+        AppState.routerRunning = false
+        AppState.routerHealthy = false
+        AppState.routerStatus = when {
+            gaveUp -> "Tidak merespons"
+            stopping -> "Berhenti"
+            exitCode != null -> "Berhenti (kode keluar $exitCode)"
+            else -> "Berhenti (gagal jalan)"
+        }
+        stopForeground(true)
+        stopSelf()
     }
 
     private fun healthLoop() {
-        while (!stopping && AppState.routerRunning && process != null) {
-            val healthy = checkHealth()
-            if (stopping || process == null) return
-            AppState.routerHealthy = healthy
-            AppState.routerStatus = if (healthy) "Berjalan, dashboard siap" else "Menyalakan, menunggu dashboard"
+        var wasHealthy: Boolean? = null
+        var failingSince = 0L
+        var lastLogAt = 0L
+        while (!stopping && AppState.routerRunning) {
+            val result = checkHealth()
+            if (stopping) return
+            val now = System.currentTimeMillis()
+            if (result.healthy) {
+                failingSince = 0L
+                watchdogRestarts = 0
+            } else if (failingSince == 0L) {
+                failingSince = now
+            }
+            if (wasHealthy != result.healthy || (!result.healthy && now - lastLogAt >= 15000)) {
+                LogStore.append("[health] ${result.detail}")
+                lastLogAt = now
+            }
+            wasHealthy = result.healthy
+            AppState.routerHealthy = result.healthy
+            if (result.healthy) {
+                AppState.routerStatus = "Berjalan, dashboard siap"
+            } else if (process != null && failingSince != 0L && now - failingSince >= 60000) {
+                if (watchdogRestarts < 2) {
+                    watchdogRestarts++
+                    failingSince = now
+                    AppState.routerStatus =
+                        "Tidak merespons, menyalakan ulang ($watchdogRestarts dari 2)"
+                    LogStore.append(
+                        "Watchdog: 9Router hidup tapi health gagal 60 detik, " +
+                            "menyalakan ulang percobaan $watchdogRestarts dari 2."
+                    )
+                    restartRequested = true
+                    thread(name = "9router-watchdog") {
+                        try {
+                            process?.destroy()
+                            Thread.sleep(1500)
+                            process?.destroyForcibly()
+                        } catch (_: Exception) {
+                        }
+                        RuntimeManager(applicationContext).killGuestByPattern("9router")
+                    }
+                } else {
+                    gaveUp = true
+                    AppState.routerAutoStartDone = true
+                    AppState.routerStatus = "Tidak merespons"
+                    LogStore.append(
+                        "Watchdog: 9Router tetap tidak merespons setelah 2 kali menyalakan ulang, " +
+                            "berhenti. Tekan Mulai 9Router di Beranda untuk mencoba lagi."
+                    )
+                    thread(name = "9router-watchdog-stop") {
+                        try {
+                            process?.destroy()
+                            Thread.sleep(1500)
+                            process?.destroyForcibly()
+                        } catch (_: Exception) {
+                        }
+                        RuntimeManager(applicationContext).killGuestByPattern("9router")
+                    }
+                    return
+                }
+            } else if (!restartRequested) {
+                AppState.routerStatus = "Menyalakan, menunggu dashboard"
+            }
             try {
                 Thread.sleep(3000)
             } catch (_: InterruptedException) {
@@ -107,17 +195,40 @@ class RouterService : Service() {
         }
     }
 
-    private fun checkHealth(): Boolean {
+    private data class HealthResult(val healthy: Boolean, val detail: String)
+
+    private fun probeHealth(path: String): HealthResult {
+        val startedAt = System.currentTimeMillis()
         return try {
-            val connection = URL("http://127.0.0.1:20128/").openConnection() as HttpURLConnection
-            connection.connectTimeout = 2000
-            connection.readTimeout = 2000
+            val connection =
+                URL("http://127.0.0.1:20128$path").openConnection() as HttpURLConnection
+            connection.connectTimeout = 5000
+            connection.readTimeout = 5000
             connection.instanceFollowRedirects = false
             val code = connection.responseCode
             connection.disconnect()
-            code in 200..499
-        } catch (_: Exception) {
-            false
+            val elapsed = System.currentTimeMillis() - startedAt
+            HealthResult(
+                code in 200..499,
+                "GET $path -> HTTP $code dalam $elapsed ms"
+            )
+        } catch (error: Exception) {
+            val elapsed = System.currentTimeMillis() - startedAt
+            HealthResult(
+                false,
+                "GET $path -> ${error.javaClass.simpleName}: ${error.message} setelah $elapsed ms"
+            )
+        }
+    }
+
+    private fun checkHealth(): HealthResult {
+        val api = probeHealth("/api/health")
+        if (api.healthy) return api
+        val root = probeHealth("/")
+        return if (root.healthy) {
+            HealthResult(true, "${api.detail}; cadangan ${root.detail}")
+        } else {
+            HealthResult(false, "${api.detail}; cadangan ${root.detail}")
         }
     }
 

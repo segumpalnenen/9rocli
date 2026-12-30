@@ -1,11 +1,7 @@
 package app.ninerocli
 
-import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -53,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -564,48 +559,6 @@ fun HomeScreen() {
                     "9Router menyala sendiri saat aplikasi dibuka. Provider, model, dan API key diatur di tab Dashboard (CLI Tools, Claude Code, Apply), lalu chat di tab Chat.",
                     color = MutedText,
                     fontSize = 14.sp
-                )
-            }
-        }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun DashboardScreen() {
-    var reloadKey by remember { mutableStateOf(0) }
-    Column(modifier = Modifier.fillMaxSize().padding(18.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Dashboard 9Router", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = InkText)
-            GhostGlassButton(text = "Muat Ulang", enabled = true) { reloadKey++ }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        if (!AppState.routerRunning) {
-            Text("9Router belum berjalan. Tekan Mulai 9Router di Beranda.", color = MutedText)
-            Spacer(modifier = Modifier.height(12.dp))
-        } else if (!AppState.routerHealthy) {
-            Text("9Router sedang menyalakan. Tunggu sebentar, lalu tekan Muat Ulang.", color = MutedText)
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-        SolidPanel(modifier = Modifier.fillMaxSize()) {
-            androidx.compose.runtime.key(reloadKey) {
-                AndroidView(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp)),
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            webViewClient = WebViewClient()
-                            loadUrl("http://127.0.0.1:20128/")
-                        }
-                    }
                 )
             }
         }
