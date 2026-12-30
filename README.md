@@ -1,0 +1,81 @@
+# 9Rocli
+
+9Rocli adalah aplikasi Android native untuk menjalankan **9Router** dan **Claude CLI asli** langsung di HP, tanpa Termux dan tanpa komputer.
+
+UI ditulis dengan Kotlin dan Jetpack Compose. Mesin di dalamnya adalah Linux ARM64 mini: aplikasi mengunduh PRoot dan rootfs Ubuntu Base, lalu memasang Node.js, 9Router, dan Claude Code di dalam guest Ubuntu tersebut. Claude diarahkan ke 9Router lokal di `http://127.0.0.1:20128`.
+
+## Syarat
+
+- HP ARM64 (arm64-v8a), Android 8.0 (API 26) atau lebih baru
+- RAM minimal 4 GB disarankan
+- Storage kosong sekitar 2500000000 byte untuk runtime dan cache
+- Internet stabil untuk setup pertama dan untuk memakai provider AI
+
+## Cara pakai
+
+1. Buka 9Rocli, tekan **Pasang Runtime** di Beranda. Setup bertahap: komponen PRoot, rootfs Ubuntu, paket dasar, Node.js, 9Router, Claude. Tahap yang sudah selesai tidak diulang bila proses putus; tekan tombol yang sama untuk melanjutkan.
+2. Tekan **Mulai 9Router**. Tunggu status berubah menjadi dashboard siap.
+3. Buka tab **Dashboard**, login provider AI di dashboard 9Router, lalu salin API key dari dashboard.
+4. Buka tab **Claude**, tempel API key, isi model (bawaan `kr/claude-sonnet-4.5`), tulis prompt, tekan **Kirim ke Claude**.
+5. Tab **Terminal** menjalankan perintah bebas di bash Ubuntu guest, folder awal `/root/workspace`.
+6. Tab **Log** menampilkan log pemasangan dan 9Router.
+
+Folder kerja bersama ada di `/root/workspace` di dalam guest, terhubung ke folder `workspace` di penyimpanan internal aplikasi.
+
+## Arsitektur
+
+- `targetSdk 28` disengaja, mengikuti pola Termux, supaya aplikasi boleh mengeksekusi binary di folder datanya sendiri. Di target SDK yang lebih baru Android memblokir eksekusi dari folder data aplikasi.
+- PRoot menjalankan guest Ubuntu sebagai fake root (`-0`) dengan `--link2symlink` dan `--kill-on-exit`, bind `/dev`, `/proc`, `/sys`, dan folder kerja.
+- 9Router berjalan sebagai foreground service Android supaya tidak dibunuh saat aplikasi di latar. Health-check HTTP berkala ke `127.0.0.1:20128` menentukan status siap.
+- Dashboard dibuka di WebView dalam aplikasi. Cleartext HTTP hanya diizinkan ke `127.0.0.1` dan `localhost` lewat network security config.
+- Claude dipanggil sekali jalan dengan `claude -p "<prompt>" --model <model>` dan environment `ANTHROPIC_BASE_URL=http://127.0.0.1:20128`, `ANTHROPIC_AUTH_TOKEN=<API key 9Router>`, `ANTHROPIC_MODEL=<model>`. API key disimpan di SharedPreferences aplikasi dan tidak ditulis ke log.
+- Claude Code dipasang dengan installer resmi `curl -fsSL https://claude.ai/install.sh | bash` di dalam guest Ubuntu, karena guest adalah Linux glibc ARM64 sungguhan sehingga binary resmi Anthropic berjalan apa adanya. Jalur npm juga mungkin, tetapi installer resmi adalah jalur yang direkomendasikan Anthropic dan memperbarui dirinya sendiri.
+
+## Komponen yang di-pin
+
+Semua unduhan setup pertama diverifikasi SHA256 sebelum dipakai. Unduhan diulang sampai 3 kali bila gagal.
+
+| Komponen | URL | SHA256 |
+| --- | --- | --- |
+| proot 5.1.107.106 aarch64 | https://packages.termux.dev/apt/termux-main/pool/main/p/proot/proot_5.1.107.106_aarch64.deb | `0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa` |
+| libtalloc 2.6.0 aarch64 | https://packages.termux.dev/apt/termux-main/pool/main/libt/libtalloc/libtalloc_2.6.0_aarch64.deb | `9e1a28ccd53d96cf3f45ee51275f006f642cada4ee551dc38a1a96d4978d753d` |
+| libandroid-shmem 0.7 aarch64 | https://packages.termux.dev/apt/termux-main/pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb | `0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6` |
+| Ubuntu Base 24.04.3 arm64 | https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-arm64.tar.gz | `7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048` |
+| Node.js 22.14.0 linux-arm64 | https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-arm64.tar.xz | `08bfbf538bad0e8cbb0269f0173cca28d705874a67a22f60b57d99dc99e30050` |
+
+9Router dipasang dari npm dengan `npm install -g 9router` dan Claude Code dari installer resmi Anthropic; keduanya mengikuti versi terbaru saat setup pertama, jadi tidak di-pin di tabel.
+
+Binary PRoot dari repo Termux adalah ELF aarch64 dengan interpreter `/system/bin/linker64`, membutuhkan `libtalloc.so.2` dan `libandroid-shmem.so`; keduanya ikut diunduh dan dimuat lewat `LD_LIBRARY_PATH`. Loader PRoot bersifat statis dan diarahkan lewat `PROOT_LOADER`.
+
+## UI Liquid Glass
+
+Antarmuka memakai gaya glossy liquid: tema gelap dengan gradasi dan cahaya warna lembut di latar, kartu kaca semi-transparan dengan border terang tipis dan highlight di tepi atas, sudut membulat besar, dan tab bawah melayang berbentuk kapsul kaca. Blur latar sungguhan hanya dipakai pada lapisan cahaya latar dan hanya di API 31 ke atas; di bawah itu kaca semi-transparan tanpa blur. Layar Terminal, Log, dan Dashboard memakai permukaan gelap pekat supaya teks dan WebView tetap terbaca, dan blur tidak ditumpuk di banyak elemen supaya ringan di HP RAM kecil.
+
+## Build
+
+Di CI dan mesin biasa:
+
+```bash
+./gradlew assembleDebug
+```
+
+Workflow GitHub Actions membangun APK debug dan unit test pada setiap push ke `main`, lalu mengunggah APK sebagai artifact.
+
+`build.sh` adalah jalur build khusus VM pengembang proyek ini (JDK lokal dan proxy egress VM); di luar VM itu pakai `./gradlew` langsung.
+
+## Batasan v0.1
+
+- Claude mode sekali jalan (`claude -p`), belum TUI interaktif penuh. Terminal adalah perintah bebas sekali jalan, belum PTY.
+- Belum ada tombol update runtime; memasang ulang runtime berarti menghapus data aplikasi.
+- Dashboard 9Router adalah WebView ke server lokal, bukan UI native.
+- API key disimpan di SharedPreferences biasa, belum Android Keystore.
+- Hanya ARM64. HP 32-bit tidak didukung.
+- Runtime guest adalah PRoot, bukan virtualisasi: performa di bawah Linux asli dan bukan batas keamanan keras. Jalankan hanya kode yang dipercaya.
+
+## Rencana fase 2
+
+- PTY sungguhan untuk TUI Claude interaktif di dalam aplikasi
+- Update runtime dan komponen dari dalam aplikasi
+- API key di Android Keystore
+- Pilihan folder kerja dari penyimpanan bersama lewat Storage Access Framework
+- Notifikasi dan kontrol 9Router yang lebih lengkap
